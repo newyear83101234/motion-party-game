@@ -1,0 +1,48 @@
+# 畫畫樂園 iPad App 的雲端打包（Codemagic，個人帳號每月 500 分鐘 macOS 免費）
+# 沒有 Mac 也能編譯、簽章、上傳到 App Store Connect（TestFlight）。說明見 docs/draw-app-store-report.md
+# ⚠️ 第一次使用前，阿葉要先做（Claude 不能代做）：
+#   1. Apple 開發者帳號核准 → 在 App Store Connect 建立 App（套件 ID：io.github.newyear83101234.drawpark）
+#   2. App Store Connect →「使用者與存取權限」→「整合」→ 建一把 API 金鑰（權限選 App 管理）
+#   3. 登入 Codemagic（用 GitHub 帳號）→ 加入這個 repo → Teams → Integrations → Developer Portal 填入那把金鑰，名稱取 codemagic
+#   4. 在 Codemagic 手動按「Start new build」選 draw-app-ios（不會每次 push 都自動跑，免得浪費免費分鐘數）
+workflows:
+  draw-app-ios:
+    name: 畫畫樂園 iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: codemagic   # ← 步驟 3 取的金鑰名稱
+    environment:
+      ios_signing:
+        distribution_type: app_store   # Codemagic 用 API 金鑰自動產生發佈憑證與描述檔，不用 Mac、不用碰 .p12
+        bundle_identifier: io.github.newyear83101234.drawpark
+      node: 22
+      xcode: latest   # Apple 2026-04-28 起要求用 Xcode 26／iOS 26 SDK 打包
+    scripts:
+      - name: 安裝套件
+        working_directory: app
+        script: npm ci
+      - name: 從網頁版產生 App 內容（拿掉獵魔女團）並同步到 iOS 專案
+        working_directory: app
+        script: |
+          node build-www.mjs
+          node ios-setup.mjs --check
+          npx cap sync ios
+      - name: 套用簽章設定
+        script: xcode-project use-profiles --project app/ios/App/App.xcodeproj
+      - name: 建置編號（每次 +1，用 Codemagic 的建置次數）
+        working_directory: app/ios/App
+        script: agvtool new-version -all $BUILD_NUMBER
+      - name: 編譯並打包 ipa
+        script: |
+          xcode-project build-ipa \
+            --project app/ios/App/App.xcodeproj \
+            --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false   # 先只上傳；要給家人測試時再到 App Store Connect 手動開 TestFlight
+        submit_to_app_store: false    # 送審由阿葉在 App Store Connect 網頁按（第一次要填商店頁、截圖、隱私）

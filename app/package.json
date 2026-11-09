@@ -1,0 +1,21 @@
+{
+  "name": "draw-park-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "畫畫樂園 iPad App（Capacitor 包網頁版 draw.html）",
+  "type": "module",
+  "scripts": {
+    "build": "node build-www.mjs",
+    "sync": "node build-www.mjs && npx cap sync ios",
+    "check": "node check-ios.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.0",
+    "@capacitor/filesystem": "8.1.5",
+    "@capacitor/ios": "8.6.0",
+    "@capacitor/share": "8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.0"
+  }
+}

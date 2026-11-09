@@ -11,7 +11,8 @@ const URL0 = process.env.DRAW_URL || "http://127.0.0.1:8765/draw.html";
 fs.mkdirSync(OUT, { recursive: true });
 (async () => {
   const b = await chromium.launch({ headless: true, executablePath: shell, args: ["--use-angle=swiftshader", "--mute-audio"] });
-  const p = await (await b.newContext({ viewport: { width: W, height: H }, hasTouch: true })).newPage();
+  // DPR=2 環境變數：App Store 截圖用（例：1366×1024×2 = 2732×2048，13 吋 iPad 橫向）
+  const p = await (await b.newContext({ viewport: { width: W, height: H }, hasTouch: true, deviceScaleFactor: +(process.env.DPR || 1) })).newPage();
   const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.addInitScript(() => { try { localStorage.setItem("draw-hinted", "1"); } catch {} });
   await p.goto(URL0);

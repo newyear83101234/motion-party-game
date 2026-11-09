@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.newyear83101234.drawpark",
+  "appName": "畫畫樂園",
+  "webDir": "www",
+  "backgroundColor": "#fff4e0",
+  "zoomEnabled": false,
+  "loggingBehavior": "debug",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
