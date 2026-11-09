@@ -81,6 +81,12 @@ function zhNum(s) { if (!s.includes("十")) return D.indexOf(s); const [a, b] = 
   await answer(false); await answer(false); await answer(false); await p.waitForTimeout(400);
   check("連錯 3 次 → 關卡自己關掉", !(await gateOn()) && !(await setOn()));
   await p.tap("#tSet"); await p.waitForTimeout(300);
+  const lockTxt = await p.evaluate(() => document.querySelector(".app-gate .ag-q")?.textContent || "");
+  check("連錯 3 次後 1 分鐘內再按 → 只顯示「請稍後再試」、沒有新題目", lockTxt.includes("秒後再試") && await p.locator(".app-gate .ag-key").count() === 0, lockTxt);
+  await p.waitForTimeout(2900);
+  check("冷卻提示自己關掉、設定沒打開", !(await gateOn()) && !(await setOn()));
+  await p.evaluate(() => { const real = Date.now.bind(Date), t0 = real(); Date.now = () => t0 + 61000 + (real() - t0); });   // 測試用：把時鐘撥到 1 分鐘後
+  await p.tap("#tSet"); await p.waitForTimeout(300);
   await answer(true);
   check("答對 → 設定打開", !(await gateOn()) && await setOn());
   check("設定裡有 ℹ️ 關於／隱私權政策", await p.locator("#tAbout").count() === 1);

@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "node build-www.mjs",
-    "sync": "node build-www.mjs && npx cap sync ios",
-    "check": "node check-ios.mjs"
+    "check": "node ios-setup.mjs --check",
+    "sync": "node build-www.mjs && node ios-setup.mjs --check && npx cap sync ios",
+    "test": "node test-app.cjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.0",

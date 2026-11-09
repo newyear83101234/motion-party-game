@@ -13,14 +13,25 @@
   const DIGIT = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
   const zh = n => n < 10 ? DIGIT[n] : (n < 20 ? "十" : DIGIT[Math.floor(n / 10)] + "十") + (n % 10 ? DIGIT[n % 10] : "");
   const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-  const TRIES = 3;
+  const TRIES = 3, LOCK_MS = 60000;   // 連錯 3 次 → 1 分鐘內不出新題（不讓小孩一直換題亂猜）
   let gateOpen = null;   // 正在顯示的關卡（一次只開一個）
+  let lockUntil = 0;
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  // 冷卻中：只顯示「請等一下」，2.5 秒後自己關掉
+  function locked() {
+    const box = el("div", "app-gate"), card = el("div", "ag-card");
+    const s = Math.ceil((lockUntil - Date.now()) / 1000);
+    card.append(el("p", "ag-title", "請大人來回答"), el("p", "ag-q", `答錯太多次了，請 ${s} 秒後再試`));
+    box.append(card); document.body.append(box);
+    return new Promise(r => setTimeout(() => { box.classList.add("bye"); setTimeout(() => box.remove(), 180); r(false); }, 2500));
+  }
 
   // 回傳 Promise<boolean>：答對 true；按 ✖ 或錯 3 次 false
   function gate(why) {
     if (gateOpen) return gateOpen.promise;
+    if (Date.now() < lockUntil) { const promise = locked(); gateOpen = { promise }; promise.then(() => { gateOpen = null; }); return promise; }
     let done, a, b, typed = "", left = TRIES;
     const promise = new Promise(r => { done = r; });
     const box = el("div", "app-gate"), card = el("div", "ag-card");
@@ -40,7 +51,7 @@
       if (+typed === a * b) { finish(true); return; }
       left--;
       card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
-      if (left <= 0) { setTimeout(() => finish(false), 350); return; }
+      if (left <= 0) { lockUntil = Date.now() + LOCK_MS; setTimeout(() => finish(false), 350); return; }
       ask();
     }
     for (const k of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✔"]) {
@@ -93,7 +104,9 @@
     ["p", "給 3～10 歲小朋友的畫畫、著色遊戲。"],
     ["h", "隱私權政策"],
     ["p", "這個 App 不收集任何資料：不用帳號、沒有廣告、沒有追蹤、不會連上網路，也沒有任何第三方的分析工具。"],
-    ["p", "小朋友的畫只存在這台 iPad 裡面（App 自己的儲存空間），不會上傳到任何地方。把 App 刪掉，畫也會一起刪掉。"],
+    ["p", "小朋友的畫只存在這台 iPad 裡面（App 自己的儲存空間），App 不會把它上傳到任何地方。把 App 刪掉，畫也會一起刪掉。"],
+    ["p", "如果這台 iPad 開了 iCloud 備份，iPad 系統可能會把 App 的資料一起備份到你的 iCloud；這由你的 Apple 帳號設定決定，不經過開發者。"],
+    ["p", "因為 App 沒有收集任何資料，開發者手上沒有你或小朋友的資料，所以也沒有資料需要查閱或刪除。"],
     ["p", "「存到相簿」要大人答對題目，才會打開 iPad 的分享選單；由大人選「儲存影像」存進照片，或自己決定傳給誰。App 本身不會把畫傳出去。"],
     ["p", "完整的隱私權政策與聯絡方式，請看 App Store 上這個 App 的頁面。"],
     ["h", "素材來源"],

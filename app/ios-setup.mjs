@@ -30,6 +30,7 @@ const WANT = [
   ["UIViewControllerBasedStatusBarAppearance", "\t<false/>"],
   ["ITSAppUsesNonExemptEncryption", "\t<false/>"],
   ["NSPhotoLibraryAddUsageDescription", "\t<string>讓大人把小朋友畫好的畫存進「照片」。</string>"],
+  ["UIRequiredDeviceCapabilities", "\t<array>\n\t\t<string>arm64</string>\n\t</array>"],   // 模板預設 armv7（32 位元，早就沒有這種 iPad）
 ];
 let plist = fs.readFileSync(PLIST, "utf8").replace(/\r\n/g, "\n");
 for (const [key, val] of WANT) {
@@ -49,6 +50,13 @@ const famBad = (pbx.match(/TARGETED_DEVICE_FAMILY = "1,2";/g) || []).length;
 const famOk = (pbx.match(/TARGETED_DEVICE_FAMILY = 2;/g) || []).length;
 if (famBad) { if (CHECK) problems.push("專案還支援 iPhone（TARGETED_DEVICE_FAMILY）"); else pbx = pbx.replaceAll('TARGETED_DEVICE_FAMILY = "1,2";', "TARGETED_DEVICE_FAMILY = 2;"); }
 else if (famOk !== 2) problems.push(`TARGETED_DEVICE_FAMILY 應有 2 處（Debug／Release），實際 ${famOk}`);
+
+// 建置編號：codemagic.yaml 用 agvtool 每次 +1，agvtool 要專案設 VERSIONING_SYSTEM = apple-generic（Apple QA1827）
+const verN = (pbx.match(/VERSIONING_SYSTEM = "apple-generic";/g) || []).length;
+if (verN === 0) {
+  if (CHECK) problems.push("專案沒設 VERSIONING_SYSTEM（agvtool 改不了建置編號）");
+  else pbx = pbx.replaceAll("\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n", '\t\t\t\tCURRENT_PROJECT_VERSION = 1;\n\t\t\t\tVERSIONING_SYSTEM = "apple-generic";\n');
+}
 
 const REF = "D1A7A0022F00000000000001", BUILD = "D1A7A0022F00000000000002";   // 自訂的固定 ID（24 位十六進位，不跟 Xcode 產生的撞）
 if (!pbx.includes(REF)) {
