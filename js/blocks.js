@@ -1,5 +1,5 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=5";
+import * as C from "./blocks-core.js?v=6";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -15,8 +15,7 @@ const store = {
   del(k) { try { localStorage.removeItem("bb_" + k); } catch { /* 同上 */ } },
 };
 const opts = Object.assign({ music: true, sound: true, vib: true }, store.get("opts", {}));
-let best = store.get("best", 0);
-if (!Number.isFinite(best)) best = 0;
+let best = 0;                 // 現在這位玩家的最高分（玩到一半破紀錄時先記在這裡，結束才記到玩家名下）
 const adv = Object.assign({ done: [] }, store.get("adv", {}));   // done：過了的關卡號碼
 if (!Array.isArray(adv.done)) adv.done = [];
 adv.done = adv.done.filter(n => Number.isInteger(n));
@@ -24,32 +23,8 @@ if (!Number.isFinite(adv.wins)) adv.wins = 0;
 let runId = 0;               // 每開一局 +1：結束／過關演出的計時器回來時比對，不是這局的就不演
 let bestAtStart = 0, recordShown = false;
 
-// ── 排行榜：這台裝置經典模式的前五名，不用註冊（名字記在本機）──
-const RANK_N = 5;
-let rank = (() => { const r = store.get("rank", []); return Array.isArray(r) ? r.filter(e => e && Number.isFinite(e.s) && typeof e.n === "string").slice(0, RANK_N) : []; })();
 const cut8 = v => [...String(v || "")].slice(0, 8).join("");
-let myName = cut8(store.get("name", ""));
-let lastEntry = null;        // 剛擠進榜的那一筆（結束畫面改名字用）
-function addRank(score, moves) {
-  lastEntry = null;
-  if (!(score > 0)) return -1;
-  const d = new Date(), e = { n: myName || "我", s: score, m: moves, d: (d.getMonth() + 1) + "/" + d.getDate(), t: Date.now() };
-  rank.push(e); rank.sort((a, b) => b.s - a.s || a.t - b.t); rank = rank.slice(0, RANK_N);
-  store.set("rank", rank);
-  const i = rank.indexOf(e);
-  if (i >= 0) lastEntry = e;
-  return i;
-}
-function renderRank(ol, hi) {
-  ol.innerHTML = "";
-  if (!rank.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = "還沒有紀錄，玩一局經典模式吧！"; ol.appendChild(li); return; }
-  rank.forEach((e, i) => {
-    const li = document.createElement("li"); if (i === hi) li.className = "me";
-    const cell = (cls, txt) => { const s = document.createElement("span"); s.className = cls; s.textContent = txt; li.appendChild(s); };
-    cell("md", ["🥇", "🥈", "🥉"][i] || String(i + 1)); cell("nm", e.n); cell("sc", e.s.toLocaleString()); cell("dt", e.d || "");
-    ol.appendChild(li);
-  });
-}
+let myName = "";              // 現在這位玩家的名字（見下面「玩家」）
 // ── 每日挑戰進度：done = 過了的日期（20261015 這種數字）；連續天數從今天（或昨天）往回數 ──
 const daily = Object.assign({ done: [] }, store.get("daily", {}));
 if (!Array.isArray(daily.done)) daily.done = [];
@@ -63,30 +38,101 @@ function dailyStreak() {
 // ── 統計（排行榜頁下面顯示）──
 const stats = Object.assign({ games: 0, lines: 0, blocks: 0, bestCombo: 0, maxLines: 0, allClears: 0 }, store.get("stats", {}));
 for (const k of Object.keys(stats)) if (!Number.isFinite(stats[k])) stats[k] = 0;
-function setName(v, alsoEntry) {
-  myName = cut8(String(v || "").trim()); store.set("name", myName);
-  if (alsoEntry && lastEntry) { lastEntry.n = myName || "我"; store.set("rank", rank); }
-  // 雲端榜上的名字也跟著改（停手 1.2 秒才送，打字中不一直送）
-  clearTimeout(setName.t); setName.t = setTimeout(() => netSubmit(0, 0), 1200);
-}
 
-// ── 朋友排行榜（雲端：Supabase 專案 block-blast-rank，東京）──
+// ── 排行榜（雲端：Supabase 專案 block-blast-rank，東京）──
 // 這把是 Supabase 的「publishable key」：設計上就是公開給網頁用的，不是秘密。
-// 資料表本身不給讀寫；只能呼叫 bb_submit / bb_board / bb_me 三個函式（伺服器檢查分數範圍、名字長度、每台手機只留最高分）
+// 資料表本身不給讀寫；只能呼叫 bb_submit / bb_board / bb_me 三個函式（伺服器檢查分數範圍、名字長度、每個身分只留最高分）
 const NET = { url: "https://vtfkmvnksnzxrlpmhidv.supabase.co/rest/v1/rpc/", key: "sb_publishable_v9oBuj-TyonYOCt0IzPDnA_73o1DPNT" };
-// 這台手機的身分（隨機產生、只存在這台；不會顯示給別人）
-const deviceId = (() => {
-  let d = store.get("dev", null);
-  if (typeof d !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(d)) {
-    try { d = crypto.randomUUID(); } catch {
-      const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
-      const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
-      d = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-    }
-    store.set("dev", d);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TEST_PRE = "00000000-0000-4000-8000-";   // 測試用身分（伺服器不讓它上榜）；測試時新增的玩家也要用這個開頭
+function randHex(n) { return [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, "0")).join(""); }
+function newId(testLike) {
+  if (testLike) return TEST_PRE + randHex(6);
+  try { return crypto.randomUUID(); } catch {
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    const h = [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
   }
-  return d;
+}
+// ── 玩家：同一台手機／平板可能有好幾個人玩，每個人有自己的身分，上榜各算各的 ──
+// 每位：{ id 雲端身分（隨機、只存在這台）, n 名字, b 最高分, me 上次查到的名次, pend 還沒傳上去的成績 }
+const MAX_PLAYERS = 10;
+const okMe = me => me && Number.isFinite(me.rank) && Number.isFinite(me.best) && Number.isFinite(me.players) ? { rank: me.rank, best: me.best, players: me.players } : null;
+const okPend = p => p && Number.isFinite(p.s) && p.s > 0 ? { s: p.s, m: Number.isFinite(p.m) ? p.m : 0 } : null;
+const okBest = b => Number.isFinite(b) && b > 0 ? b : 0;
+let players = (() => {
+  const raw = store.get("players", null);
+  let list = Array.isArray(raw) ? raw.filter(p => p && typeof p.id === "string" && UUID_RE.test(p.id))
+    .map(p => ({ id: p.id, n: cut8(cleanName(p.n)), b: okBest(p.b), me: okMe(p.me), pend: okPend(p.pend) })).slice(0, MAX_PLAYERS) : [];
+  if (!list.length) {
+    // 舊版（一台手機只有一個人）搬過來：原本的身分、名字、最高分都留給第一位玩家
+    let d = store.get("dev", null);
+    if (typeof d !== "string" || !UUID_RE.test(d)) d = newId(false);
+    const first = { id: d, n: cut8(cleanName(store.get("name", ""))), b: okBest(store.get("best", 0)), me: okMe(store.get("me_cache", null)), pend: okPend(store.get("pending", null)) };
+    // 有雲端榜之前就玩過的最高分：補上傳一次
+    if (!store.get("synced", false) && first.b > 0 && !first.pend) first.pend = { s: first.b, m: stats.blocks };
+    store.set("synced", true);
+    list = [first];
+  }
+  return list;
 })();
+let curIdx = Math.max(0, players.findIndex(p => p.id === store.get("cur", null)));
+let deviceId = "";            // 現在這位玩家的雲端身分
+const P = () => players[curIdx];
+function savePlayers() { store.set("players", players); store.set("cur", P().id); }
+function usePlayer(i) {
+  curIdx = i; const p = P();
+  deviceId = p.id; myName = p.n; best = p.b; onlineMe = p.me;
+  savePlayers();
+}
+function pickPlayer(i) {
+  if (i !== curIdx && onlineTop) onlineTop.rows.forEach(r => { r.is_me = false; });   // 榜上「我」的標記是上一位的
+  usePlayer(i);
+}
+// 把一筆成績記到某位玩家名下（先記在本機，再上傳）
+function creditScore(p, s, m) {
+  if (s > p.b) p.b = s;
+  if (!p.pend || s > p.pend.s) p.pend = { s, m };
+  if (p === P()) best = p.b;
+  savePlayers();
+}
+// 新玩家：同名就是同一個人；還沒取名也沒成績的空位直接拿來用
+function addPlayer(name) {
+  const n = cut8(cleanName(name));
+  if (!n) return -1;
+  let i = players.findIndex(p => p.n === n);
+  if (i >= 0) return i;
+  i = players.findIndex(p => !p.n && !p.b && !p.me && !p.pend);
+  if (i >= 0) { players[i].n = n; savePlayers(); return i; }
+  if (players.length >= MAX_PLAYERS) { toast("這台最多 " + MAX_PLAYERS + " 位玩家"); return -1; }
+  players.push({ id: newId(players[0].id.startsWith(TEST_PRE)), n, b: 0, me: null, pend: null });
+  savePlayers();
+  return players.length - 1;
+}
+// 改現在這位玩家的名字（雲端榜上的名字也跟著改；停手 1.2 秒才送，打字中不一直送）
+function setName(v) {
+  const p = P(); p.n = cut8(cleanName(v)); if (p === P()) myName = p.n; savePlayers();
+  clearTimeout(setName.t); if (p.b > 0 || p.me) setName.t = setTimeout(() => netSubmit(0, 0, p), 1200);
+}
+// 玩家名牌列：點名字選人、「＋新玩家」打名字。opt = { label, sel 亮哪一位, locked 不能再改, onPick(i) }
+function renderWho(box, opt) {
+  box.innerHTML = "";
+  const lab = document.createElement("span"); lab.className = "wholab"; lab.textContent = opt.label; box.appendChild(lab);
+  players.forEach((p, i) => {
+    const b = document.createElement("button"); b.className = "chip" + (i === opt.sel ? " on" : ""); b.textContent = p.n || "未取名";
+    b.disabled = !!opt.locked; b.onclick = () => opt.onPick(i); box.appendChild(b);
+  });
+  if (opt.locked) return;
+  const add = document.createElement("button"); add.className = "chip add"; add.textContent = "＋新玩家"; box.appendChild(add);
+  add.onclick = () => {
+    const inp = document.createElement("input"); inp.className = "chipin"; inp.maxLength = 8; inp.placeholder = "輸入名字"; inp.autocomplete = "off"; inp.enterKeyHint = "done";
+    add.replaceWith(inp); inp.focus();
+    let done = false;
+    const fin = () => { if (done) return; done = true; const i = addPlayer(inp.value); if (i >= 0) opt.onPick(i); else renderWho(box, opt); };
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") inp.blur(); });
+    inp.addEventListener("blur", fin);
+  };
+}
 async function rpc(fn, body, ms = 7000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   try {
@@ -96,36 +142,42 @@ async function rpc(fn, body, ms = 7000) {
   } finally { clearTimeout(t); }
 }
 let onlineTop = store.get("top_cache", null);   // { rows, at } 上次抓到的前五名（離線時顯示）
-let onlineMe = store.get("me_cache", null);     // { rank, best, players }
-// 送分數：失敗（沒網路）就記下來，下次開遊戲／打開排行榜時補送
-async function netSubmit(score, moves) {
+// 快取壞掉（rows 不是陣列、裡面有空的）就當作沒有，免得點名牌或畫排行時當掉
+if (!onlineTop || !Array.isArray(onlineTop.rows) || onlineTop.rows.some(r => !r || typeof r !== "object")) onlineTop = null;
+let onlineMe = null;                            // 現在這位玩家的名次 { rank, best, players }
+usePlayer(curIdx);
+// 上次結束畫面還沒選「這局是誰玩的」就關掉了：記給當時那位玩家
+{ const w = okPend(store.get("over_wait", null)); if (w) creditScore(P(), w.s, w.m); store.del("over_wait"); }
+// 送分數（預設送現在這位玩家的）：失敗（沒網路）就記下來，下次開遊戲／打開排行榜時補送
+async function netSubmit(score, moves, p = P()) {
   try {
-    const r = await rpc("bb_submit", { p_device: deviceId, p_name: myName || "玩家", p_score: Math.max(0, Math.round(score)), p_moves: Math.max(0, moves | 0) });
-    const p = store.get("pending", null); if (p && p.s <= (r[0] && r[0].best)) store.del("pending");
-    if (r[0] && r[0].best > 0) { onlineMe = { rank: r[0].rank, best: r[0].best, players: r[0].players }; store.set("me_cache", onlineMe); }
-    return onlineMe;
+    const r = await rpc("bb_submit", { p_device: p.id, p_name: p.n || "玩家", p_score: Math.max(0, Math.round(score)), p_moves: Math.max(0, moves | 0) });
+    const b = r[0] ? r[0].best : 0;
+    if (p.pend && p.pend.s <= b) p.pend = null;
+    if (b > 0) p.me = { rank: r[0].rank, best: b, players: r[0].players };
+    if (p === P()) onlineMe = p.me;
+    savePlayers();
+    return b > 0 ? p.me : null;
   } catch (err) {
-    if (score > 0) { const p = store.get("pending", null); if (!p || score > p.s) store.set("pending", { s: score, m: moves }); }
+    if (score > 0 && (!p.pend || score > p.pend.s)) { p.pend = { s: score, m: moves }; savePlayers(); }
     return null;
   }
 }
 async function netBoard() {
-  try { const rows = await rpc("bb_board", { p_limit: 5, p_device: deviceId }); onlineTop = { rows, at: Date.now() }; store.set("top_cache", onlineTop); return onlineTop; }
-  catch { return null; }
+  const id = deviceId;
+  try {
+    const rows = await rpc("bb_board", { p_limit: 5, p_device: id });
+    if (id !== deviceId) return null;   // 等的時候換人了，這份的「我」標記不對
+    onlineTop = { rows, at: Date.now() }; store.set("top_cache", onlineTop); return onlineTop;
+  } catch { return null; }
 }
 async function netMe() {
-  try { const r = await rpc("bb_me", { p_device: deviceId }); onlineMe = r[0] ? { rank: r[0].rank, best: r[0].best, players: r[0].players } : null; store.set("me_cache", onlineMe); return onlineMe; }
-  catch { return onlineMe; }
+  const p = P();
+  try { const r = await rpc("bb_me", { p_device: p.id }); p.me = r[0] ? { rank: r[0].rank, best: r[0].best, players: r[0].players } : null; if (p === P()) onlineMe = p.me; savePlayers(); return p.me; }
+  catch { return p.me; }
 }
 function flushPending() {
-  const p = store.get("pending", null);
-  if (p && p.s > 0) return netSubmit(p.s, p.m);
-  return Promise.resolve(null);
-}
-// 有雲端榜之前就玩過的最高分：第一次開時補上傳一次
-if (!store.get("synced", false)) {
-  if (best > 0 && !store.get("pending", null)) store.set("pending", { s: best, m: Math.max(rank[0] ? rank[0].m || 0 : 0, stats.blocks) });
-  store.set("synced", true);
+  return Promise.all(players.filter(p => p.pend && p.pend.s > 0).map(p => netSubmit(p.pend.s, p.pend.m, p)));
 }
 flushPending();
 // 名字顯示前去掉看不見的字元（控制字元、零寬、左右方向控制），用字元編號判斷
@@ -151,7 +203,8 @@ function renderOnline(ol, top, msgIfEmpty) {
   });
 }
 function meText(me) {
-  return me && me.best > 0 ? `你目前第 ${me.rank} 名（共 ${me.players} 人）・最高 ${Number(me.best).toLocaleString()} 分` : "你還沒上榜，玩一局經典模式就會上去";
+  const who = myName || "你";
+  return me && me.best > 0 ? `${who} 目前第 ${me.rank} 名（共 ${me.players} 人）・最高 ${Number(me.best).toLocaleString()} 分` : `${who} 還沒上榜，玩一局經典模式就會上去`;
 }
 function toast(msg) {
   const el = document.createElement("div"); el.className = "toast"; el.textContent = msg; document.body.appendChild(el);
@@ -397,7 +450,7 @@ function startClassic(fresh) {
   game = null;
   if (saved && !saved.over) try { game = C.createGame({ saved }); } catch { store.del("save_classic"); }   // 存檔壞了就開新局
   if (!game) { game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
-  bestAtStart = best; recordShown = false;
+  bestAtStart = best = P().b; recordShown = game.S.score > bestAtStart;   // 接著玩的那局已經破過紀錄就不再放一次煙火
   dispScore = game.S.score; resetFx(); show(null); saveGame();
 }
 function startLevel(n, fresh, mode = "adventure") {
@@ -512,7 +565,7 @@ function doPlace(i, r, c) {
   scoreTo(game.S.score, ev.pts.total, ev.lines ? 380 : 0);
   if (ev.refilled) trayIn = [now + 60, now + 130, now + 200];
   if (game.S.mode === "classic" && game.S.score > best) {
-    best = game.S.score; store.set("best", best);
+    best = game.S.score;   // 只先記在畫面上；結束時確定是誰玩的，才記到那個人名下（commitOver）
     if (!recordShown && bestAtStart > 0) {
       recordShown = true;
       texts.push({ kind: "praise", str: "New Best!", x: W / 2, y: L.by + L.cell * 1.2, size: L.cell * 0.85, t0: now + 300, dur: 1800 });
@@ -527,11 +580,38 @@ function doPlace(i, r, c) {
   if (ev.won) { locked = true; setTimeout(() => { if (id === runId) winSeq(); }, 900); }
   else if (ev.over) {
     locked = true;
-    if (game.S.mode === "classic") { overRankIdx = addRank(game.S.score, game.S.moves); overNet = game.S.score > 0 ? netSubmit(game.S.score, game.S.moves) : Promise.resolve(null); }
+    if (game.S.mode === "classic") {
+      over = game.S.score > 0 ? { s: game.S.score, m: game.S.moves, to: -1, locked: false } : null;
+      if (over) store.set("over_wait", { s: over.s, m: over.m });   // 還沒選是誰玩的就關掉 → 下次開啟記給現在這位
+    }
     setTimeout(() => { if (id === runId) overSeq(); }, 450);
   }
 }
-let overRankIdx = -1, overNet = Promise.resolve(null);
+// 這局（經典）結束的成績：to＝記給第幾位玩家（-1 還沒決定）、locked＝已經破了那個人的紀錄，不能再改給別人
+let over = null;
+function renderOverWho() {
+  if (over) renderWho($("overWho"), { label: "這局是誰玩的？", sel: over.to, locked: over.locked, onPick: commitOver });
+}
+function commitOver(i) {
+  if (!over || over.locked) return;
+  pickPlayer(i);
+  const p = P(), o = over, isNew = o.s > p.b;
+  o.to = i; if (isNew) o.locked = true;
+  creditScore(p, o.s, o.m); store.del("over_wait");
+  $("overBest").textContent = "👑 " + p.b.toLocaleString();
+  $("overNew").style.display = isNew ? "" : "none";
+  $("overRankMsg").textContent = "🌏 上傳成績到排行榜…";
+  renderOverWho();
+  netSubmit(o.s, o.m, p).then(me => me ? netBoard().then(top => ({ me, top })) : null).then(res => {
+    if (over !== o || o.to !== i || current !== "sOver") return;
+    if (!res) { $("overRankMsg").textContent = "沒網路，成績等等會補上傳"; return; }
+    const who = p.n ? p.n + " " : "";
+    $("overRankMsg").textContent = res.me.rank === 1 ? `🥇 ${who}排行第一名！（共 ${res.me.players} 人）` : `🌏 ${who}排行第 ${res.me.rank} 名（共 ${res.me.players} 人）`;
+    if (res.top) renderOnline($("overRank"), res.top);
+  });
+}
+// 離開結束畫面時還沒選人：就記給現在這位
+function settleOver() { if (over && over.to < 0) commitOver(curIdx); over = null; }
 function overSeq() {
   overT = now; sfx.over(); vib(60);
   if (game.S.mode === "adventure") { adv.wins = 0; store.set("adv", adv); }
@@ -540,20 +620,17 @@ function overSeq() {
     if (id !== runId) return;
     if (game.S.mode === "classic") {
       $("overScore").textContent = game.S.score.toLocaleString();
-      $("overBest").textContent = "👑 " + best.toLocaleString();
-      $("overNew").style.display = game.S.score >= best && game.S.score > bestAtStart ? "" : "none";
-      const idx = overRankIdx, sc = game.S.score, rid = runId;
-      $("overRankBox").style.display = sc > 0 ? "" : "none";
-      $("overRankMsg").textContent = "🌏 上傳成績到朋友排行…";
-      $("overName").value = myName;
-      renderRank($("overRank"), idx);
+      const isNew = game.S.score > P().b;
+      $("overBest").textContent = "👑 " + Math.max(P().b, game.S.score).toLocaleString();
+      $("overNew").style.display = isNew ? "" : "none";
+      $("overRankBox").style.display = over ? "" : "none";
+      $("overRank").innerHTML = "";
       show("sOver");
-      overNet.then(me => me ? netBoard().then(top => ({ me, top })) : null).then(res => {
-        if (rid !== runId || current !== "sOver") return;
-        if (!res) { $("overRankMsg").textContent = idx >= 0 ? "這台手機第 " + (idx + 1) + " 名（沒網路，等等會補上傳）" : "沒網路，成績等等會補上傳"; return; }
-        $("overRankMsg").textContent = res.me.rank === 1 ? `🥇 朋友排行第一名！（共 ${res.me.players} 人）` : `🌏 朋友排行第 ${res.me.rank} 名（共 ${res.me.players} 人）`;
-        if (res.top) renderOnline($("overRank"), res.top);
-      });
+      if (over) {
+        // 破紀錄的成績一上傳就改不回來，所以先問是誰玩的；沒破紀錄的直接記給現在這位（點別的名字可以改）
+        if (isNew) { $("overRankMsg").textContent = "點名字，把成績傳上排行榜 👇"; renderOverWho(); }
+        else commitOver(curIdx);
+      }
     } else {
       $("resTitle").textContent = "You Can Do It!";
       $("resStars").textContent = "💪";
@@ -1058,9 +1135,10 @@ function show(id) {
   if (id === "sLevels") refreshLevels();
   if (id === "sRank") {
     $("rankName").value = myName;
-    showRankTab(rankTab);
+    renderRankWho();
+    loadRank();
     $("statBox").innerHTML = "";
-    [["👑 最高分", best], ["🎮 經典局數", stats.games], ["🧱 放了幾塊", stats.blocks], ["💥 消了幾條", stats.lines],
+    [["👑 最高分", P().b], ["🎮 經典局數", stats.games], ["🧱 放了幾塊", stats.blocks], ["💥 消了幾條", stats.lines],
      ["🔥 最高連擊", stats.bestCombo], ["⚡ 一次最多消", stats.maxLines + " 條"], ["✨ 全清次數", stats.allClears], ["📅 每日挑戰", daily.done.length + " 天"]]
       .forEach(([k, v]) => { const d = document.createElement("div"); const a = document.createElement("span"); a.textContent = k; const b = document.createElement("b"); b.textContent = typeof v === "number" ? v.toLocaleString() : v; d.append(a, b); $("statBox").appendChild(d); });
   }
@@ -1068,22 +1146,22 @@ function show(id) {
   if (id === "sMenu" || id === "sLevels" || id === "sRank") music("menu");
   else if (game) music(game.S.mode === "classic" ? "classic" : "adventure", id === null ? 1 : 0.35);
 }
-let rankTab = "online";
-function showRankTab(tab) {
-  rankTab = tab;
-  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  if (tab === "local") { $("rankSub").textContent = "經典模式・這台手機的前五名"; $("rankMe").textContent = ""; renderRank($("rankList"), -1); return; }
-  $("rankSub").textContent = "經典模式・所有朋友的前五名（每人只算最高分）";
+// 排行榜只有一種：網路上所有玩家的（同一台手機上的每位玩家各算一個人）
+function renderRankWho() {
+  renderWho($("rankWho"), { label: "現在誰在玩：", sel: curIdx, onPick: i => { pickPlayer(i); show("sRank"); } });
+}
+function loadRank() {
+  const p = P();
+  $("rankSub").textContent = "經典模式・所有玩家的前五名（每人只算最高分）";
   renderOnline($("rankList"), onlineTop, "讀取中…");
   $("rankMe").textContent = onlineMe ? meText(onlineMe) : "";
   flushPending().then(() => Promise.all([netBoard(), netMe()])).then(([top, me]) => {
-    if (current !== "sRank" || rankTab !== "online") return;
+    if (current !== "sRank" || p !== P()) return;
     if (top) renderOnline($("rankList"), top);
-    else { renderOnline($("rankList"), onlineTop, "連不上網路，先看「這台手機」"); if (onlineTop) $("rankSub").textContent = "（離線，顯示上次的排行）"; }
+    else { renderOnline($("rankList"), onlineTop, "連不上網路，等等再看看"); if (onlineTop) $("rankSub").textContent = "（離線，顯示上次的排行）"; }
     $("rankMe").textContent = top ? meText(me) : $("rankMe").textContent;
   });
 }
-document.querySelectorAll(".tab").forEach(b => b.onclick = () => showRankTab(b.dataset.tab));
 // 傳給朋友：手機用系統分享（LINE 等），電腦複製網址
 $("bShare").onclick = async () => {
   const url = location.origin + location.pathname;
@@ -1093,12 +1171,12 @@ $("bShare").onclick = async () => {
   catch { prompt("複製這個網址傳給朋友：", url); }
 };
 function refreshMenu() {
-  $("menuBest").textContent = best > 0 ? "👑 最高分 " + best.toLocaleString() : "";
+  $("menuBest").textContent = [myName ? "👤 " + myName : "", P().b > 0 ? "👑 最高分 " + P().b.toLocaleString() : ""].filter(Boolean).join("　");
   $("bAdventure").textContent = adv.done.length >= C.LEVEL_COUNT ? "冒險關卡・全破！" : "冒險關卡・第 " + maxUnlocked() + " 關";
   const sv = store.get("save_classic", null);
   $("classicSub").textContent = sv && !sv.over && Number.isFinite(sv.score) && sv.moves > 0 ? "上一局 " + sv.score.toLocaleString() + " 分，接著玩" : "";
   $("menuAdv").textContent = "已過 " + adv.done.length + " / " + C.LEVEL_COUNT + " 關";
-  $("bRank").textContent = onlineMe && onlineMe.best > 0 ? `🏆 排行榜・朋友第 ${onlineMe.rank} 名` : "🏆 排行榜";
+  $("bRank").textContent = onlineMe && onlineMe.best > 0 ? `🏆 排行榜・第 ${onlineMe.rank} 名` : "🏆 排行榜";
   const today = C.dateKey(), st = dailyStreak(), doneToday = daily.done.includes(today);
   $("bDaily").textContent = "📅 每日挑戰" + (doneToday ? " ✓" : "");
   $("dailySub").textContent = (st ? "🔥 連續 " + st + " 天" : "每天一題，連續玩會累積🔥") + (doneToday ? "・今天完成了" : "");
@@ -1124,21 +1202,20 @@ $("bLvBack").onclick = () => show("sMenu");
 $("bContinue").onclick = () => show(null);
 $("bRestart").onclick = () => { if (game.S.mode === "classic") startClassic(true); else startLevel(game.S.level, true, game.S.mode); };
 $("bHome").onclick = () => { saveGame(); show("sMenu"); };
-$("bAgain").onclick = () => startClassic(true);
-$("bOverHome").onclick = () => show("sMenu");
+$("bAgain").onclick = () => { settleOver(); startClassic(true); };
+$("bOverHome").onclick = () => { settleOver(); show("sMenu"); };
 $("bNext").onclick = () => startLevel(Math.min(C.LEVEL_COUNT, game.S.level + 1), true);
 $("bRetry").onclick = () => startLevel(game.S.level, true, game.S.mode);
 $("bDaily").onclick = () => startLevel(C.dateKey(), false, "daily");
 $("bResLevels").onclick = () => show(game && game.S.mode === "daily" ? "sMenu" : "sLevels");
 $("bRank").onclick = () => show("sRank");
 $("bRankBack").onclick = () => show("sMenu");
-$("rankName").oninput = e => setName(e.target.value, false);
-$("overName").oninput = e => {
-  setName(e.target.value, true);
-  if (onlineTop && onlineTop.rows) { onlineTop.rows.forEach(r => { if (r.is_me) r.name = myName || "玩家"; }); renderOnline($("overRank"), onlineTop); }
-  else renderRank($("overRank"), lastEntry ? rank.indexOf(lastEntry) : -1);
+$("rankName").oninput = e => {
+  setName(e.target.value);
+  renderRankWho(); $("rankMe").textContent = onlineMe ? meText(onlineMe) : "";
+  if (onlineTop && onlineTop.rows) { onlineTop.rows.forEach(r => { if (r.is_me) r.name = myName || "玩家"; }); renderOnline($("rankList"), onlineTop); }
 };
-["rankName", "overName"].forEach(id => $(id).addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); }));
+$("rankName").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
 // 暫停畫面的三顆開關（音樂／音效／震動）
 document.querySelectorAll(".tg").forEach(b => {
   const k = b.dataset.opt, paint = () => b.classList.toggle("off", !opts[k]);
@@ -1152,7 +1229,7 @@ document.querySelectorAll(".tg").forEach(b => {
 });
 
 // 測試用：headless 測試直接操作（tools/bb-test/）
-window.__bb = { get game() { return game; }, C, L, doPlace, startClassic, startLevel, show, get current() { return current; },
+window.__bb = { get game() { return game; }, C, L, doPlace, startClassic, startLevel, show, get current() { return current; }, get players() { return players; }, get curIdx() { return curIdx; },
   get mus() { return { cur: MUS.cur, want: MUS.want, playing: !!MUS.src, ctx: AU.ctx ? AU.ctx.state : null }; } };
 
 layout();

@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#3b5bb5">
   <link rel="icon" href="data:,">
   <title>方塊爆破</title>
-  <link rel="modulepreload" href="js/blocks-core.js?v=5">
+  <link rel="modulepreload" href="js/blocks-core.js?v=6">
   <!-- 數字／英文用圓體 Nunito（手機沒有 Arial Rounded；中文會自動退回系統字） -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -97,10 +97,15 @@
     .rank .sc { font-weight: 900; color: #ffd54a; }
     .rank .dt { font-size: 12px; color: var(--ink2); width: 44px; text-align: right; }
     .rank .empty { justify-content: center; color: var(--ink2); }
-    .tabs { display: flex; gap: 6px; background: rgba(0,0,0,.2); padding: 4px; border-radius: 16px; }
-    .tab { appearance: none; border: 0; font: inherit; font-size: 16px; font-weight: 900; color: var(--ink2); background: transparent;
-      padding: 9px 16px; border-radius: 12px; cursor: pointer; }
-    .tab.on { background: linear-gradient(#4cb8f5, #2479d0); color: #fff; text-shadow: 0 2px 0 #13508f; }
+    .who { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: min(100%, 360px); }
+    .wholab { width: 100%; text-align: center; font-size: 15px; color: var(--ink2); }
+    .chip, .chipin { appearance: none; border: 0; font: inherit; font-size: 17px; font-weight: 900; padding: 9px 16px; border-radius: 999px; min-height: 44px; }
+    .chip { color: #fff; background: rgba(255,255,255,.16); cursor: pointer; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip.on { background: linear-gradient(#4cb8f5, #2479d0); text-shadow: 0 2px 0 #13508f; box-shadow: 0 0 0 2px #fff inset; }
+    .chip.add { background: transparent; box-shadow: 0 0 0 2px rgba(255,255,255,.45) inset; color: var(--ink2); }
+    .chip:disabled { opacity: .45; cursor: default; }
+    .chip.on:disabled { opacity: 1; }
+    .chipin { width: 8em; text-align: center; background: rgba(255,255,255,.92); color: #1d2a66; user-select: text; -webkit-user-select: text; }
     .toast { position: fixed; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
       background: rgba(10,14,40,.9); color: #fff; padding: 10px 18px; border-radius: 14px; font-size: 16px; pointer-events: none; }
     .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; width: min(100%, 360px); font-size: 14px; color: var(--ink2); }
@@ -129,14 +134,14 @@
     <button class="btn blue small" id="bRank">🏆 排行榜</button>
   </div>
 
-  <!-- 排行榜（存在這台裝置、不用註冊） -->
+  <!-- 排行榜（網路上所有玩家；不用註冊，一台手機可以有好幾位玩家） -->
   <div id="sRank" class="screen solid">
     <h2>🏆 排行榜</h2>
-    <div class="tabs"><button class="tab on" data-tab="online">🌏 朋友排行</button><button class="tab" data-tab="local">📱 這台手機</button></div>
     <div class="sub" id="rankSub">經典模式・前五名</div>
     <ol class="rank" id="rankList"></ol>
     <div class="sub" id="rankMe"></div>
-    <label class="namebox">我的名字 <input id="rankName" maxlength="8" autocomplete="off" enterkeyhint="done" placeholder="取個名字上榜"></label>
+    <div class="who" id="rankWho"></div>
+    <label class="namebox">改名字 <input id="rankName" maxlength="8" autocomplete="off" enterkeyhint="done" placeholder="取個名字上榜"></label>
     <button class="btn blue small" id="bShare">📤 傳給朋友一起玩</button>
     <div class="stats" id="statBox"></div>
     <button class="btn gray small" id="bRankBack">← 回主選單</button>
@@ -174,8 +179,8 @@
       <div class="sub" id="overNew" style="color:#ffd54a;display:none;margin-top:6px">新紀錄！</div>
     </div>
     <div id="overRankBox" style="display:none;width:min(100%,360px)">
-      <div class="sub" id="overRankMsg" style="color:#ffd54a;font-weight:800">進入前五名！</div>
-      <label class="namebox">名字 <input id="overName" maxlength="8" autocomplete="off" enterkeyhint="done" placeholder="取個名字上榜"></label>
+      <div class="sub" id="overRankMsg" style="color:#ffd54a;font-weight:800"></div>
+      <div class="who" id="overWho" style="margin-top:8px"></div>
     </div>
     <ol class="rank" id="overRank"></ol>
     <button class="btn green" id="bAgain">再玩一次</button>
@@ -194,6 +199,6 @@
     <button class="btn gray small" id="bResLevels">關卡列表</button>
   </div>
 
-  <script type="module" src="js/blocks.js?v=5"></script>
+  <script type="module" src="js/blocks.js?v=6"></script>
 </body>
 </html>

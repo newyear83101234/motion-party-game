@@ -154,37 +154,66 @@ const check = (name, ok, info = "") => { results.push((ok ? "✅ " : "❌ ") + n
   await p.waitForTimeout(250);
   check("pointercancel 不會放下", (await p.evaluate(() => __bb.game.S.moves)) === m0);
 
-  // 9) 排行榜：經典結束後進前五名、改名字會跟著改、排行榜頁看得到
-  await p.evaluate(() => { localStorage.removeItem("bb_rank"); localStorage.setItem("bb_name", ""); });
+  // 9) 排行榜：只有網路排行；同一台手機可以有好幾位玩家，各算各的
+  await p.evaluate(() => { localStorage.removeItem("bb_players"); localStorage.removeItem("bb_cur"); localStorage.removeItem("bb_over_wait"); localStorage.setItem("bb_name", ""); localStorage.setItem("bb_best", "0"); });
   await p.reload(); await p.waitForTimeout(400);
-  await p.click("#bClassic"); await p.waitForTimeout(300);
-  await p.evaluate(() => {
-    const S = __bb.game.S;
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) S.grid[r][c] = ((r + c) % 2 === 0 || r === 0) ? { k: (r + c) % 7, gem: null } : null;
-    S.grid[0][7] = null; S.grid[1][7] = null; S.score = 1234;
-    S.tray = [{ id: "i2v", k: 3, gems: null }, { id: "o3", k: 1, gems: null }, null];
-    __bb.doPlace(0, 0, 7);
-  });
-  await p.waitForTimeout(2600);
-  // 等雲端回應（訊息從「上傳中…」換掉為止，最多 8 秒）
-  await p.waitForFunction(() => !/上傳成績/.test(document.getElementById("overRankMsg").textContent), null, { timeout: 8000 }).catch(() => {});
-  const rk = await p.evaluate(() => ({ cur: __bb.current, box: getComputedStyle(document.getElementById("overRankBox")).display, msg: document.getElementById("overRankMsg").textContent }));
-  await p.fill("#overName", "阿葉"); await p.waitForTimeout(100);
-  const stored = await p.evaluate(() => JSON.parse(localStorage.getItem("bb_rank") || "[]"));
-  check("結束後進本機榜＋可改名", rk.cur === "sOver" && rk.box !== "none" && stored[0] && stored[0].n === "阿葉", JSON.stringify({ rk, top: stored[0] }));
-  check("結束後上傳朋友排行", /朋友排行第(一名| \d+ 名)/.test(rk.msg), rk.msg);
+  // 讓經典模式馬上結束在指定分數附近
+  const endClassic = async score => {
+    await p.click("#bClassic"); await p.waitForTimeout(300);
+    await p.evaluate(sc => {
+      const S = __bb.game.S;
+      for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) S.grid[r][c] = ((r + c) % 2 === 0 || r === 0) ? { k: (r + c) % 7, gem: null } : null;
+      S.grid[0][7] = null; S.grid[1][7] = null; S.score = sc;
+      S.tray = [{ id: "i2v", k: 3, gems: null }, { id: "o3", k: 1, gems: null }, null];
+      __bb.doPlace(0, 0, 7);
+    }, score);
+    await p.waitForTimeout(2600);
+  };
+  const overState = () => p.evaluate(() => ({ cur: __bb.current, box: getComputedStyle(document.getElementById("overRankBox")).display, msg: document.getElementById("overRankMsg").textContent,
+    chips: [...document.querySelectorAll("#overWho .chip")].map(b => b.textContent + (b.disabled ? "(鎖)" : "") + (b.classList.contains("on") ? "*" : "")),
+    players: __bb.players.map(x => ({ n: x.n, b: x.b, test: x.id.startsWith("00000000-0000-4000-8000-") })), curIdx: __bb.curIdx }));
+  const waitUpload = () => p.waitForFunction(() => /排行第|沒網路/.test(document.getElementById("overRankMsg").textContent), null, { timeout: 8000 }).catch(() => {});
+  const newPlayer = async (box, name) => { await p.click(box + " .chip.add"); await p.fill(box + " .chipin", name); await p.press(box + " .chipin", "Enter"); await p.waitForTimeout(150); };
+
+  await endClassic(1234);
+  const o1 = await overState();
+  check("破紀錄先問是誰玩的（還沒上傳）", o1.cur === "sOver" && o1.box !== "none" && /點名字/.test(o1.msg) && o1.players.length === 1 && o1.players[0].b === 0 && o1.chips.join() === "未取名,＋新玩家", JSON.stringify(o1));
+  await p.screenshot({ path: path.join(OUT, "12-over-who.png") });
+  await newPlayer("#overWho", "阿葉"); await waitUpload();
+  const o2 = await overState();
+  check("取名後上傳排行", /排行第(一名| \d+ 名)/.test(o2.msg) && o2.players.length === 1 && o2.players[0].n === "阿葉" && o2.players[0].b >= 1234 && o2.chips.join() === "阿葉(鎖)*", JSON.stringify(o2));
   await p.screenshot({ path: path.join(OUT, "12-over-rank.png") });
-  await p.waitForTimeout(1500);   // 改名停手 1.2 秒才送雲端
-  await p.click("#bOverHome"); await p.click("#bRank"); await p.waitForTimeout(2500);
-  const online = await p.evaluate(() => ({ me: document.getElementById("rankMe").textContent, list: document.getElementById("rankList").textContent }));
-  check("朋友排行頁（雲端）", /你目前第 \d+ 名/.test(online.me) && !/讀取中/.test(online.list), JSON.stringify(online).slice(0, 120));
+  await p.click("#bOverHome");
+  const menuTxt = await p.textContent("#menuBest");
+  check("主選單顯示現在的玩家", /阿葉/.test(menuTxt) && /1,2/.test(menuTxt), menuTxt);
+  await p.click("#bRank"); await p.waitForTimeout(2500);
+  const online = await p.evaluate(() => ({ me: document.getElementById("rankMe").textContent, list: document.getElementById("rankList").textContent, tabs: document.querySelectorAll(".tab").length, sub: document.getElementById("rankSub").textContent }));
+  check("排行榜頁只有網路排行", /阿葉 目前第 \d+ 名/.test(online.me) && !/讀取中/.test(online.list) && online.tabs === 0 && !/這台手機/.test(online.sub + online.list), JSON.stringify(online).slice(0, 160));
   await p.screenshot({ path: path.join(OUT, "13-rank-online.png") });
-  await p.click('.tab[data-tab="local"]'); await p.waitForTimeout(200);
-  const rankTxt = await p.textContent("#rankList");
-  check("這台手機分頁", /阿葉/.test(rankTxt) && /1,2/.test(rankTxt), rankTxt.slice(0, 40));
+  // 換人：新增第二位玩家，身分不同、分數從 0 開始
+  await newPlayer("#rankWho", "小明"); await p.waitForTimeout(2000);
+  const r2 = await p.evaluate(() => ({ me: document.getElementById("rankMe").textContent, name: document.getElementById("rankName").value, ids: __bb.players.map(x => x.id), players: __bb.players.map(x => ({ n: x.n, b: x.b })), curIdx: __bb.curIdx }));
+  check("新增第二位玩家（身分分開）", r2.players.length === 2 && r2.curIdx === 1 && r2.name === "小明" && r2.ids[0] !== r2.ids[1] && r2.ids[1].startsWith("00000000-0000-4000-8000-") && r2.players[1].b === 0 && /小明 還沒上榜/.test(r2.me), JSON.stringify(r2));
   await p.screenshot({ path: path.join(OUT, "13-rank.png") });
-  await p.click('.tab[data-tab="online"]');
   await p.click("#bRankBack");
+  await endClassic(500);
+  await p.click('#overWho .chip:has-text("小明")'); await waitUpload();
+  const o3 = await overState();
+  check("第二位的成績不會算到第一位", o3.players[1].b >= 500 && o3.players[1].b < 1234 && o3.players[0].b >= 1234 && o3.players[0].b < 1400 && /小明 ?排行第/.test(o3.msg), JSON.stringify(o3));
+  await p.click("#bAgain"); await p.waitForTimeout(200); await p.keyboard.press("Escape").catch(() => {});
+  await p.evaluate(() => __bb.show("sMenu"));
+  // 沒破紀錄：直接記給現在這位，還可以點別人改
+  await endClassic(100); await waitUpload();
+  const o4 = await overState();
+  await p.click('#overWho .chip:has-text("阿葉")'); await waitUpload();
+  const o5 = await overState();
+  check("沒破紀錄可改成別人", o4.chips.join() === "阿葉,小明*,＋新玩家" && o5.curIdx === 0 && o5.players[0].b === o3.players[0].b && o5.players[1].b === o3.players[1].b && /阿葉 ?排行第/.test(o5.msg), JSON.stringify({ o4: o4.chips, msg4: o4.msg, o5 }));
+  // 破紀錄還沒選人就關掉：重開後記給現在這位
+  await p.click("#bOverHome");
+  await endClassic(3000);
+  await p.reload(); await p.waitForTimeout(600);
+  const o6 = await p.evaluate(() => ({ players: __bb.players.map(x => ({ n: x.n, b: x.b })), wait: localStorage.getItem("bb_over_wait") }));
+  check("沒選人就關掉也不會漏記", o6.players[0].b >= 3000 && o6.wait === null, JSON.stringify(o6));
 
   // 10) 每日挑戰：同一天開兩次盤面一樣、上方顯示每日挑戰
   await p.click("#bDaily"); await p.waitForTimeout(400);
