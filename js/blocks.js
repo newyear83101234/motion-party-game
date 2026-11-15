@@ -1,5 +1,5 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=7";
+import * as C from "./blocks-core.js?v=8";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -289,18 +289,35 @@ function layout() {
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   const sa = parseFloat(getComputedStyle(probe).paddingTop) || 0;
   const hud = Math.min(170, Math.max(104, H * 0.17)) + sa;
-  const B = Math.max(120, Math.floor(Math.min(W - 20, (H - hud - 16) / 1.42, 620)));
+  const BS = Math.max(120, Math.floor(Math.min(W - 20, (H - hud - 16) / 1.42, 620)));
+  // 橫放的手機：上下疊會讓棋盤只剩半個畫面高 → 改成「分數在左、棋盤滿高置中、三塊直排在右」
+  const BW = Math.max(120, Math.floor(Math.min(H - sa - 16, 620, W - 300)));
+  const side = W > H * 1.25 && BW > BS * 1.15;
+  const B = side ? BW : BS;
   const pad = Math.round(B * 0.025);
   const cell = (B - pad * 2) / C.N;
   const T = cell * 3.3;
   const free = Math.max(0, H - hud - B - T);
-  Object.assign(L, { sa, hud, B, pad, cell, T });
-  L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + free * 0.15);
+  Object.assign(L, { sa, hud, B, pad, cell, T, side });
+  if (side) {
+    const col = (W - B) / 2, t0 = sa + 64, sh = (H - t0 - 8) / 3;   // 右欄上面留給齒輪
+    L.bx = Math.round(col); L.by = Math.round(sa + (H - sa - B) / 2);
+    L.slotW = col - 24; L.slotH = sh;
+    L.sx = [0, 1, 2].map(() => L.bx + B + col / 2);
+    L.sy = [0, 1, 2].map(i => t0 + sh * (i + 0.5));
+    L.hx = col / 2; L.colW = col; L.hud = sa + H * 0.72; L.scoreMax = col * 0.21;
+    L.comboY = sa + H * 0.72 * 0.62 + 58;
+  } else {
+    L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + free * 0.15);
+    const ty = L.by + B + free * 0.22 + T / 2;
+    L.slotW = B / 3; L.slotH = T;
+    L.sx = [0, 1, 2].map(i => L.bx + L.slotW * (i + 0.5));
+    L.sy = [ty, ty, ty];
+    L.hx = W / 2; L.colW = W; L.scoreMax = 64;
+  }
+  L.ty = L.sy[0];
   L.gx = L.bx + pad; L.gy = L.by + pad;
-  L.ty = L.by + B + free * 0.22 + T / 2;
-  L.slotW = B / 3;
-  L.sx = [0, 1, 2].map(i => L.bx + L.slotW * (i + 0.5));
-  L.tc = cell * 0.6;          // 托盤方塊每格大小（太寬的形狀見 trayCS 自己縮）
+  L.tc = cell * 0.6;          // 托盤方塊每格大小（太寬、太高的形狀見 trayCS 自己縮）
   L.gear = { x: W - 34, y: sa + 36, r: 22 };
   sprites.clear(); boardImg = null; bgGrad = null;
   wake();
@@ -494,7 +511,9 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pagehide", saveGame);   // iOS 滑掉 App 時不一定有 visibilitychange，多存一次
 
 // ── 拖曳 ──
-function lift(s) { return s.h * L.cell / 2 + L.cell * 0.9; }   // 方塊浮在手指上方，手指不會擋住
+// 方塊浮在手指上方，手指不會擋住。橫放時棋盤貼到螢幕底，往上浮會讓最底一列放不到 → 改成浮在手指左邊（托盤在右，手本來就從右邊來）
+function lift(s) { return L.side ? 0 : s.h * L.cell / 2 + L.cell * 0.9; }
+function liftX(s) { return L.side ? s.wd * L.cell / 2 + L.cell * 0.9 : 0; }
 function hitGear(x, y) { return Math.hypot(x - L.gear.x, y - L.gear.y) < L.gear.r + 12; }
 cv.addEventListener("contextmenu", e => e.preventDefault());
 cv.addEventListener("pointerdown", e => {
@@ -502,8 +521,8 @@ cv.addEventListener("pointerdown", e => {
   if (!game || locked || current || drag || e.button) return;
   const x = e.clientX, y = e.clientY;
   if (hitGear(x, y)) { show("sPause"); return; }
-  if (y < L.by + L.B + 4) return;
-  const i = Math.max(0, Math.min(2, Math.floor((x - L.bx) / L.slotW)));
+  if (L.side ? x < L.bx + L.B + 4 || y < L.sy[0] - L.slotH / 2 - 10 : y < L.by + L.B + 4) return;
+  const i = Math.max(0, Math.min(2, Math.floor(L.side ? (y - (L.sy[0] - L.slotH / 2)) / L.slotH : (x - L.bx) / L.slotW)));
   if (!game.S.tray[i]) return;
   drag = { i, px: x, py: y, t0: now, snap: null, pv: null, pid: e.pointerId };
   backAnim = null;
@@ -517,14 +536,14 @@ const endDrag = (e, cancel) => {
   au();
   if (current || locked) return;                // 拖曳中跳出暫停等畫面 → 不放
   if (d.snap && !cancel) doPlace(d.i, d.snap.r, d.snap.c);
-  else { backAnim = { i: d.i, x: d.px, y: d.py - lift(game.slotShape(d.i)), t0: now }; if (d.py < L.by + L.B) sfx.back(); }
+  else { const sh = game.slotShape(d.i); backAnim = { i: d.i, x: d.px - liftX(sh), y: d.py - lift(sh), t0: now }; if (L.side ? d.px < L.bx + L.B : d.py < L.by + L.B) sfx.back(); }
 };
 cv.addEventListener("pointerup", e => endDrag(e, false));
 cv.addEventListener("pointercancel", e => endDrag(e, true));   // 系統取消觸控（來電、邊緣手勢）→ 飛回托盤，不放
 // 找最近的合法位置（容許差 0.8 格，跟原版一樣不用對很準）
 function updateSnap() {
   const s = game.slotShape(drag.i);
-  const fx = (drag.px - s.wd * L.cell / 2 - L.gx) / L.cell;
+  const fx = (drag.px - liftX(s) - s.wd * L.cell / 2 - L.gx) / L.cell;
   const fy = (drag.py - lift(s) - s.h * L.cell / 2 - L.gy) / L.cell;
   let bestP = null, bd = 0.8 * 0.8;
   for (let r = Math.floor(fy) - 1; r <= Math.ceil(fy) + 1; r++) for (let c = Math.floor(fx) - 1; c <= Math.ceil(fx) + 1; c++) {
@@ -913,7 +932,7 @@ function drawParts() {
     return true;
   });
 }
-function trayCS(s) { return Math.min(L.tc, L.slotW * 0.92 / s.wd); }
+function trayCS(s) { return Math.min(L.tc, L.slotW * 0.92 / s.wd, L.slotH * 0.92 / s.h); }
 // 托盤上的一塊（中心 cx, cy、每格 cs）；dim = 放不下（變暗）
 function drawPiece(p, cx, cy, cs, alpha = 1) {
   const s = C.SHAPE_BY_ID[p.id];
@@ -926,7 +945,7 @@ function drawTray() {
   const rows = C.gridRows(game.S.grid);
   game.S.tray.forEach((p, i) => {
     if (!p || (drag && drag.i === i)) return;
-    let cx = L.sx[i], cy = L.ty, a = 1;
+    let cx = L.sx[i], cy = L.sy[i], a = 1;
     const t = (now - trayIn[i]) / 260;
     if (t < 1) { if (t < 0) return; cx += (1 - ease(t)) * W * 0.35; a = ease(t); }
     if (backAnim && backAnim.i === i) {
@@ -944,7 +963,7 @@ function drawDrag() {
   const p = game.S.tray[drag.i]; if (!p) { drag = null; return; }
   const s = C.SHAPE_BY_ID[p.id], k = ease(Math.min(1, (now - drag.t0) / 110));
   const cs = lerp(trayCS(s), L.cell, k);
-  const cx = lerp(L.sx[drag.i], drag.px, k), cy = lerp(L.ty, drag.py - lift(s), k);
+  const cx = lerp(L.sx[drag.i], drag.px - liftX(s), k), cy = lerp(L.sy[drag.i], drag.py - lift(s), k);
   const x0 = cx - s.wd * cs / 2, y0 = cy - s.h * cs / 2, o = cs * 0.12;
   ctx.fillStyle = "rgba(8,12,40,.32)";
   s.cells.forEach(([r, c]) => { rrect(ctx, x0 + c * cs + o, y0 + r * cs + o * 1.6, cs, cs, cs * 0.12); ctx.fill(); });
@@ -1043,23 +1062,28 @@ function drawHUD() {
     ctx.textAlign = "left"; ctx.font = font(20); ctx.fillStyle = "#ffd54a";
     ctx.fillText("👑 " + Math.max(best, S.score).toLocaleString(), 16, top + 36);
     ctx.textAlign = "center";
-    const sz = Math.min(64, (L.hud - top) * 0.42) * (1 + 0.2 * Math.max(0, 1 - (now - scorePulse) / 320));
+    const hx = L.hx;   // 分數區的中心：直放＝畫面中間，橫放＝左欄中間
+    let sz = Math.min(64, (L.hud - top) * 0.42, L.scoreMax) * (1 + 0.2 * Math.max(0, 1 - (now - scorePulse) / 320));
+    ctx.font = font(sz);
+    const stw = ctx.measureText(Math.round(dispScore).toLocaleString()).width;
+    if (stw > L.colW - 20) sz *= (L.colW - 20) / stw;   // 分數位數多時縮字，不要壓到棋盤
     ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = sz * 0.12; ctx.strokeStyle = "#1d2a66";
     const y = top + (L.hud - top) * 0.62;
-    drawComboGem(W / 2, y);
+    drawComboGem(hx, y);
     ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = sz * 0.12; ctx.strokeStyle = "#1d2a66";
-    ctx.strokeText(Math.round(dispScore).toLocaleString(), W / 2, y); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString(), W / 2, y);
+    ctx.strokeText(Math.round(dispScore).toLocaleString(), hx, y); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString(), hx, y);
   } else {
-    ctx.font = font(20); ctx.fillStyle = "#dfe6ff"; ctx.fillText(S.mode === "daily" ? "📅 每日挑戰 " + Math.floor(S.level / 100 % 100) + "/" + S.level % 100 : "第 " + S.level + " 關", W / 2, top + 36);
+    const hx = L.hx;
+    ctx.font = font(20); ctx.fillStyle = "#dfe6ff"; ctx.fillText(S.mode === "daily" ? "📅 每日挑戰 " + Math.floor(S.level / 100 % 100) + "/" + S.level % 100 : "第 " + S.level + " 關", hx, top + 36);
     L.goalPos = {};
-    const gs = S.goals, chipW = Math.min(110, (W - 40) / Math.max(1, gs.length)), y = top + (L.hud - top) * 0.66;
+    const gs = S.goals, chipW = Math.min(110, (L.colW - (L.side ? 8 : 40)) / Math.max(1, gs.length)), y = top + (L.hud - top) * 0.66;
     gs.forEach((g, j) => {
-      const x = W / 2 + (j - (gs.length - 1) / 2) * chipW;
+      const x = hx + (L.side ? 8 : 0) + (j - (gs.length - 1) / 2) * chipW;   // 圖示底框偏左畫，窄欄時往右補一點才不會貼邊
       if (g.t === "score") {
-        const bw = Math.min(W * 0.6, 280), bh = 18, f = Math.min(1, dispScore / g.need);
-        ctx.fillStyle = "rgba(0,0,0,.25)"; rrect(ctx, W / 2 - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
-        ctx.fillStyle = f >= 1 ? "#6fdc4f" : "#ffd54a"; if (f > 0) { rrect(ctx, W / 2 - bw / 2, y - bh / 2, Math.max(bh, bw * f), bh, bh / 2); ctx.fill(); }
-        ctx.font = font(16); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString() + " / " + g.need.toLocaleString(), W / 2, y + 26);
+        const bw = Math.min(L.side ? L.colW - 24 : W * 0.6, 280), bh = 18, f = Math.min(1, dispScore / g.need);
+        ctx.fillStyle = "rgba(0,0,0,.25)"; rrect(ctx, hx - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
+        ctx.fillStyle = f >= 1 ? "#6fdc4f" : "#ffd54a"; if (f > 0) { rrect(ctx, hx - bw / 2, y - bh / 2, Math.max(bh, bw * f), bh, bh / 2); ctx.fill(); }
+        ctx.font = font(16); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString() + " / " + g.need.toLocaleString(), hx, y + 26);
         return;
       }
       const bump = chipBump[g.gem] ? Math.max(0, 1 - (now - chipBump[g.gem]) / 250) : 0;
@@ -1078,7 +1102,8 @@ function drawHUD() {
 // 連擊徽章：🔥 ×N，後面三個點＝還剩幾塊沒消就會斷
 function drawComboBadge() {
   const S = game.S; if (S.combo < 2 || overT >= 0) return;
-  const y = L.by - Math.min(26, (L.by - L.hud) * 0.5 + 6), left = C.SCORE.comboGrace - S.sinceClear;
+  const y = L.side ? L.comboY : L.by - Math.min(26, (L.by - L.hud) * 0.5 + 6), left = C.SCORE.comboGrace - S.sinceClear;
+  const W = L.hx * 2;   // 這個函式裡的 W/2 都是「分數區中心」，橫放時在左欄
   ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const sz = 20 + Math.min(8, S.combo);
   ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = 5; ctx.strokeStyle = "#1d2a66";
@@ -1135,9 +1160,9 @@ function renderMenu() {
 // 原版結束：棋盤下緣一條深色橫幅「No Space Left」
 function drawNoSpace() {
   if (overT < 0) return;
-  const t = Math.min(1, (now - overT) / 260), y = L.by + L.B + Math.min(L.T * 0.35, L.cell * 1.2), h = L.cell * 1.05;
+  const t = Math.min(1, (now - overT) / 260), h = L.cell * 1.05, y = L.side ? H - h * 0.62 : L.by + L.B + Math.min(L.T * 0.35, L.cell * 1.2);
   ctx.save(); ctx.globalAlpha = t;
-  ctx.fillStyle = "rgba(10,14,40,.78)"; ctx.fillRect(0, y - h / 2, W, h);
+  ctx.fillStyle = "rgba(10,14,40,.78)"; if (L.side) ctx.fillRect(L.bx, y - h / 2, L.B, h); else ctx.fillRect(0, y - h / 2, W, h);   // 橫放只蓋棋盤寬，不蓋到左右欄
   ctx.font = font(L.cell * 0.5); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
   ctx.fillText("No Space Left", W / 2 + (1 - ease(t)) * -W * 0.3, y + 1);
   ctx.restore();
