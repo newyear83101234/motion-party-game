@@ -1,5 +1,5 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=6";
+import * as C from "./blocks-core.js?v=7";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -283,8 +283,9 @@ const probe = document.createElement("div");
 probe.style.cssText = "position:fixed;top:0;left:0;height:0;padding-top:env(safe-area-inset-top);visibility:hidden";
 document.body.appendChild(probe);
 function layout() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2.5);
   W = window.innerWidth; H = window.innerHeight;
+  // 畫布像素上限約 400 萬：手機不受影響（維持最高 2.5 倍），平板這種大螢幕才降一點，不然每幀要塗的面積太大會掉幀、發燙
+  DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2.5, Math.sqrt(4e6 / Math.max(1, W * H))));
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   const sa = parseFloat(getComputedStyle(probe).paddingTop) || 0;
   const hud = Math.min(170, Math.max(104, H * 0.17)) + sa;
@@ -301,9 +302,17 @@ function layout() {
   L.sx = [0, 1, 2].map(i => L.bx + L.slotW * (i + 0.5));
   L.tc = cell * 0.6;          // 托盤方塊每格大小（太寬的形狀見 trayCS 自己縮）
   L.gear = { x: W - 34, y: sa + 36, r: 22 };
-  sprites.clear(); boardImg = null;
+  sprites.clear(); boardImg = null; bgGrad = null;
+  wake();
 }
-window.addEventListener("resize", () => { if (document.activeElement && document.activeElement.tagName === "INPUT") return; layout(); });
+// 視窗大小改變（網址列收合會連續觸發）：同一幀只重排一次；轉向後尺寸常晚一拍，再補排一次
+let relayoutId = 0;
+function relayout() {
+  if (document.activeElement && document.activeElement.tagName === "INPUT") return;   // 鍵盤彈出不重排
+  cancelAnimationFrame(relayoutId); relayoutId = requestAnimationFrame(layout);
+}
+window.addEventListener("resize", relayout);
+window.addEventListener("orientationchange", () => setTimeout(relayout, 250));
 document.addEventListener("focusout", e => { if (e.target.tagName === "INPUT") setTimeout(layout, 300); });   // 鍵盤收起後補排一次
 
 // ── 音效（Web Audio 合成，不用音檔）──
@@ -326,10 +335,16 @@ function tone(freq, dur, { type = "sine", vol = 0.3, at = 0, to = 0, attack = 0.
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(AU.out); o.start(t); o.stop(t + dur + 0.02);
 }
+const noiseBuf = new Map();
 function noise(dur, vol, freq) {
   if (!opts.sound) return; const a = au(); if (!a) return;
-  const n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  // 同樣長度的雜音只做一次（連消時不用每次重新產生）
+  let buf = noiseBuf.get(dur);
+  if (!buf) {
+    const n = Math.floor(a.sampleRate * dur); buf = a.createBuffer(1, n, a.sampleRate); const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+    noiseBuf.set(dur, buf);
+  }
   const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
   s.buffer = buf; f.type = "bandpass"; f.frequency.value = freq; g.gain.value = vol;
   s.connect(f); f.connect(g); g.connect(AU.out); s.start();
@@ -360,13 +375,15 @@ const BGM = {
 };
 const MUS = { buf: {}, loading: {}, failed: {}, cur: null, src: null, gain: null, want: null, level: 1 };
 const MUSIC_VOL = 0.42;
+function fetchTrack(name) {
+  return fetch(BGM[name].src).then(r => { if (!r.ok) throw new Error("BGM " + r.status + " " + BGM[name].src); return r.arrayBuffer(); });
+}
 function loadTrack(name) {
   if (MUS.buf[name]) return Promise.resolve(MUS.buf[name]);
   if (MUS.loading[name]) return MUS.loading[name];
   if (MUS.failed[name] && Date.now() - MUS.failed[name] < 30000) return Promise.reject(new Error("failed recently"));   // 剛失敗過 30 秒內不重抓
   const a = au(); if (!a) return Promise.reject(new Error("no audio"));
-  MUS.loading[name] = fetch(BGM[name].src)
-    .then(r => { if (!r.ok) throw new Error("BGM " + r.status + " " + BGM[name].src); return r.arrayBuffer(); })
+  MUS.loading[name] = fetchTrack(name)
     .then(ab => new Promise((ok, bad) => a.decodeAudioData(ab, ok, bad)))
     .then(b => (MUS.buf[name] = b))
     .catch(err => { console.warn(err); delete MUS.loading[name]; MUS.failed[name] = Date.now(); throw err; });
@@ -392,7 +409,8 @@ function music(name, level = 1) {
     s.start(0, 0);
     g.gain.setTargetAtTime(MUSIC_VOL * MUS.level, a.currentTime, 0.4);
     MUS.src = s; MUS.gain = g;
-    for (const k of Object.keys(MUS.buf)) if (k !== name) delete MUS.buf[k];
+    // 只留「選單曲＋現在這首」：每次回選單都會用到選單曲，留著就不用重新下載、解碼
+    for (const k of Object.keys(MUS.buf)) if (k !== name && k !== "menu") { delete MUS.buf[k]; delete MUS.loading[k]; }
   }).catch(() => { if (MUS.cur === name) MUS.cur = null; });
 }
 // 第一次點畫面任何地方：建立音效引擎、把該放的音樂放出來（iOS 一定要在點擊裡）
@@ -471,8 +489,9 @@ function saveGame() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { saveGame(); drag = null; backAnim = null; if (AU.ctx) AU.ctx.suspend().catch(() => {}); }
-  else if (AU.ctx) au();
+  else { wake(); if (AU.ctx) au(); }
 });
+window.addEventListener("pagehide", saveGame);   // iOS 滑掉 App 時不一定有 visibilitychange，多存一次
 
 // ── 拖曳 ──
 function lift(s) { return s.h * L.cell / 2 + L.cell * 0.9; }   // 方塊浮在手指上方，手指不會擋住
@@ -520,6 +539,7 @@ function updateSnap() {
 // ── 放下 ──
 function cellXY(r, c) { return [L.gx + (c + 0.5) * L.cell, L.gy + (r + 0.5) * L.cell]; }
 function doPlace(i, r, c) {
+  wake(4500);
   const p = game.S.tray[i], s = C.SHAPE_BY_ID[p.id];
   const ev = game.place(i, r, c);
   if (!ev) return;
@@ -590,7 +610,7 @@ function doPlace(i, r, c) {
 // 這局（經典）結束的成績：to＝記給第幾位玩家（-1 還沒決定）、locked＝已經破了那個人的紀錄，不能再改給別人
 let over = null;
 function renderOverWho() {
-  if (over) renderWho($("overWho"), { label: "這局是誰玩的？", sel: over.to, locked: over.locked, onPick: commitOver });
+  if (over) renderWho($("overWho"), { label: over.locked ? "這局成績記在：" : over.to >= 0 ? "記在下面這位，不是的話點別人：" : "這局是誰玩的？", sel: over.to, locked: over.locked, onPick: commitOver });
 }
 function commitOver(i) {
   if (!over || over.locked) return;
@@ -613,6 +633,7 @@ function commitOver(i) {
 // 離開結束畫面時還沒選人：就記給現在這位
 function settleOver() { if (over && over.to < 0) commitOver(curIdx); over = null; }
 function overSeq() {
+  wake(4500);
   overT = now; sfx.over(); vib(60);
   if (game.S.mode === "adventure") { adv.wins = 0; store.set("adv", adv); }
   const id = runId;
@@ -647,6 +668,7 @@ function confetti(n, y) {
   }
 }
 function winSeq() {
+  wake(6000);
   sfx.win(); vib(40);
   confetti(90, L.by + L.B * 0.45);
   const n = game.S.level, id = runId;
@@ -667,10 +689,14 @@ function mixHex(a, b, t) {
   const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), ch = sh => Math.round(lerp(A >> sh & 255, B >> sh & 255, t));
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
+let bgGrad = null, bgKey = -1;   // 背景漸層：熱度沒明顯變就沿用，不用每幀重建
 function drawBG() {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, mixHex("#4b70d8", "#8b4fd6", heat)); g.addColorStop(1, mixHex("#2a3c8c", "#4a2a86", heat));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const key = Math.round(heat * 60);
+  if (!bgGrad || key !== bgKey) {
+    bgKey = key; bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, mixHex("#4b70d8", "#8b4fd6", key / 60)); bgGrad.addColorStop(1, mixHex("#2a3c8c", "#4a2a86", key / 60));
+  }
+  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
   const R = Math.max(W, H);
   for (const b of bokeh) {
     b.y -= b.v * 16.67 * dt; if (b.y < -0.1) { b.y = 1.1; b.x = Math.random(); }
@@ -794,10 +820,11 @@ function drawSheen() {
 function drawComboGlow() {
   const cb = game.S.combo; if (cb < 2 || overT >= 0) return;
   const col = cb >= 8 ? "#ff6a3d" : cb >= 5 ? "#ffc23d" : "#5ee7ff";
-  ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 3 + Math.min(5, cb * 0.5);
-  ctx.globalAlpha = 0.55 + 0.3 * Math.sin(now / 160);
-  ctx.shadowColor = col; ctx.shadowBlur = 18;
-  rrect(ctx, L.bx - 2, L.by - 2, L.B + 4, L.B + 4, L.pad * 1.6 + 2); ctx.stroke();
+  // 發光用「幾條越來越粗、越來越淡的線」疊出來，不用 shadowBlur（手機上每幀模糊很吃效能）
+  const lw = 3 + Math.min(5, cb * 0.5), al = 0.55 + 0.3 * Math.sin(now / 160);
+  ctx.save(); ctx.strokeStyle = col;
+  rrect(ctx, L.bx - 2, L.by - 2, L.B + 4, L.B + 4, L.pad * 1.6 + 2);
+  for (const [w, k] of [[lw + 22, 0.07], [lw + 14, 0.11], [lw + 7, 0.2], [lw, 1]]) { ctx.lineWidth = w; ctx.globalAlpha = al * k; ctx.stroke(); }
   ctx.restore();
 }
 function edgeSparks(n) {
@@ -1075,8 +1102,14 @@ function drawFlyGems() {
   });
 }
 let dt = 1, lastT = 0, frameErr = 0;
+// 省電：有人在操作或有特效在跑就全速畫；放著不動時（只剩背景光點慢慢飄）每秒畫 30 次就夠
+let busyUntil = 0;
+function wake(ms = 3000) { busyUntil = Math.max(busyUntil, performance.now() + ms); }
+["pointerdown", "pointermove", "keydown"].forEach(evn => document.addEventListener(evn, () => wake(), { capture: true, passive: true }));
 function frame(t) {
   requestAnimationFrame(frame);
+  const idle = t > busyUntil && !drag && !backAnim && !parts.length && !texts.length && !bursts.length && !flyGems.length && !stickers.length;
+  if (idle && t - lastT < 30) return;
   dt = lastT ? Math.min(3, (t - lastT) / 16.67) : 1; lastT = t;
   now = t;
   try {
@@ -1129,6 +1162,7 @@ function render() {
 // ── 畫面切換（DOM 選單）──
 let current = "sMenu";
 function show(id) {
+  wake();
   document.querySelectorAll(".screen").forEach(el => el.classList.toggle("on", el.id === id));
   current = id;
   if (id === "sMenu") refreshMenu();
