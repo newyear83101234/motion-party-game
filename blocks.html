@@ -9,7 +9,7 @@
   <meta name="theme-color" content="#3b5bb5">
   <link rel="icon" href="data:,">
   <title>方塊爆破</title>
-  <link rel="modulepreload" href="js/blocks-core.js?v=8">
+  <link rel="modulepreload" href="js/blocks-core.js?v=9">
   <!-- 數字／英文用圓體 Nunito（手機沒有 Arial Rounded；中文會自動退回系統字） -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,7 +26,7 @@
     html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg2); color: var(--ink);
       font-family: "Nunito", "Arial Rounded MT Bold", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
       touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
-    #cv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #bg, #cv { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
     /* 置中但螢幕太矮（橫向）時可以捲：上下用 margin:auto 置中，不用 justify-content:center（超出時頂端會被切掉捲不到） */
     .screen { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: flex-start;
       gap: 14px; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); z-index: 10; overflow-y: auto; touch-action: pan-y; }
@@ -63,6 +63,16 @@
     .btn.gray { background: linear-gradient(#8592c2, #5b6797); --ts: #2f3866; }
     .btn.small { min-width: 0; font-size: 18px; padding: 11px 18px; }
     .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+    .stick { position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 12px; align-items: center; justify-content: center;
+      width: calc(100% + 32px); flex: none; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); background: linear-gradient(rgba(22,31,78,0), rgba(22,31,78,.96) 24%); }
+    .stick .btn.green { min-width: min(200px, 52vw); }
+    @media (orientation: landscape) and (max-height: 480px) {
+      #sOver.on { display: grid; grid-template-columns: auto minmax(0, 360px); justify-content: center; align-content: start; align-items: start; gap: 8px 24px; padding-top: 10px; }
+      #sOver > * { margin: 0; }
+      #sOver h2 { grid-column: 1 / -1; text-align: center; font-size: 22px; }
+      #sOver .card { grid-row: 2 / span 2; padding: 12px 22px; }
+      #sOver .stick { grid-column: 1 / -1; padding-top: 8px; margin: 0 -16px; }
+    }
     .card { background: var(--panel); border-radius: 22px; padding: 18px 22px; text-align: center; min-width: 260px; }
     .best { color: var(--gold); font-size: 20px; font-weight: 800; }
     /* 關卡選擇 */
@@ -119,6 +129,7 @@
   </style>
 </head>
 <body>
+  <canvas id="bg"></canvas><!-- 背景另外一層：低解析度、慢慢更新，不用跟著遊戲每格重畫 -->
   <canvas id="cv"></canvas>
 
   <!-- 主選單 -->
@@ -177,14 +188,18 @@
       <div class="big" id="overScore">0</div>
       <div class="best" id="overBest" style="margin-top:8px">👑 0</div>
       <div class="sub" id="overNew" style="color:#ffd54a;display:none;margin-top:6px">新紀錄！</div>
+      <div class="sub" id="overStat" style="margin-top:8px;font-size:15px"></div>
+      <div class="sub" id="overNear" style="color:#ffd54a;font-weight:900;margin-top:4px"></div>
     </div>
     <div id="overRankBox" style="display:none;width:min(100%,360px)">
       <div class="sub" id="overRankMsg" style="color:#ffd54a;font-weight:800"></div>
       <div class="who" id="overWho" style="margin-top:8px"></div>
     </div>
     <ol class="rank" id="overRank"></ol>
-    <button class="btn green" id="bAgain">再玩一次</button>
-    <button class="btn gray small" id="bOverHome">回主選單</button>
+    <div class="stick">
+      <button class="btn green" id="bAgain">再玩一次</button>
+      <button class="btn gray small" id="bOverHome">回主選單</button>
+    </div>
   </div>
 
   <!-- 關卡結果 -->
@@ -199,6 +214,6 @@
     <button class="btn gray small" id="bResLevels">關卡列表</button>
   </div>
 
-  <script type="module" src="js/blocks.js?v=8"></script>
+  <script type="module" src="js/blocks.js?v=9"></script>
 </body>
 </html>

@@ -26,10 +26,12 @@ export const SCORE = {
   comboGrace: 3,     // 連續 3 塊都沒消才斷（影片中隔 2 塊沒消連擊還在）
 };
 export const comboShown = streak => Math.max(0, streak - 1);
+export const comboBonus = C => 1 + 0.5 * Math.floor(C / 5);          // 每 5 連擊多 +0.5 倍
+export const comboMult = C => (C + 1) * comboBonus(C);               // 顯示連擊 C 時，消除分數是沒連擊的幾倍
 export function scoreMove(cells, lines, streak, allClear, pattern = false) {
   const place = cells * SCORE.perCell, C = comboShown(streak);
   const lf = SCORE.lineFactor[Math.min(lines, SCORE.lineFactor.length - 1)];
-  const clear = lines ? Math.round(SCORE.unit * lf * (C + 1) * (1 + 0.5 * Math.floor(C / 5))) : 0;
+  const clear = lines ? Math.round(SCORE.unit * lf * comboMult(C)) : 0;
   const bonus = (allClear ? SCORE.allClear : 0) + (pattern ? SCORE.pattern : 0);
   return { place, clear, bonus, total: place + clear + bonus };
 }
@@ -124,8 +126,8 @@ export function allPlaceable(rows, shapes, budget = { n: 40000 }) {
   }
   return false;
 }
-// 這個形狀放在盤面某處最多能消幾條（出「幫忙塊」用）
-function bestLines(rows, s) {
+// 這個形狀放在盤面某處最多能消幾條（出「幫忙塊」、畫面提示哪塊能救連擊用）
+export function bestLines(rows, s) {
   let best = 0;
   for (let r = 0; r + s.h <= N; r++) for (let c = 0; c + s.wd <= N; c++)
     if (canPlaceRows(rows, s, r, c)) { const L = placeRows(rows, s, r, c).lines; if (L > best) best = L; }
@@ -315,7 +317,7 @@ export function createGame(opts = {}) {
     mode, level: lv ? lv.n : 0,
     grid: lv ? lv.grid : opts.empty ? newGrid() : startPattern(rng),
     tray: [null, null, null],
-    score: 0, combo: 0, sinceClear: 0, moves: 0,
+    score: 0, combo: 0, sinceClear: 0, moves: 0, maxCombo: 0, lines: 0,   // maxCombo（畫面上的連擊數）、lines：這局的紀錄，結束畫面用
     goals: lv ? lv.goals.map(g => ({ ...g, got: 0 })) : [],
     over: false, won: false,
   };
@@ -381,6 +383,7 @@ export function createGame(opts = {}) {
     // 連擊：消到就 +1；連續 comboGrace 塊沒消就歸零
     if (lines) { S.combo += 1; S.sinceClear = 0; }
     else if (++S.sinceClear >= SCORE.comboGrace) S.combo = 0;
+    S.maxCombo = Math.max(S.maxCombo, comboShown(S.combo)); S.lines += lines;
     const allClear = lines > 0 && S.grid.every(row => row.every(x => !x));
     // 開局圖案的最後一格被消掉 → Pattern Finished!
     const patternDone = cleared.some(x => x.pat) && !S.grid.some(row => row.some(x => x && x.pat));
@@ -398,7 +401,7 @@ export function createGame(opts = {}) {
   }
 
   function serialize() {
-    return JSON.parse(JSON.stringify({ mode: S.mode, level: S.level, grid: S.grid, tray: S.tray, score: S.score, combo: S.combo, sinceClear: S.sinceClear, moves: S.moves, goals: S.goals, over: S.over, won: S.won }));
+    return JSON.parse(JSON.stringify({ mode: S.mode, level: S.level, grid: S.grid, tray: S.tray, score: S.score, combo: S.combo, sinceClear: S.sinceClear, moves: S.moves, maxCombo: S.maxCombo, lines: S.lines, goals: S.goals, over: S.over, won: S.won }));
   }
   // 還原存檔：格式不對就丟例外（畫面那邊接住後改開新局），缺的數字欄位補 0
   function restore(raw) {
@@ -410,7 +413,7 @@ export function createGame(opts = {}) {
       (p.gems == null || (Array.isArray(p.gems) && p.gems.length === SHAPE_BY_ID[p.id].n && p.gems.every(okGem))));
     if (!Array.isArray(o.tray) || o.tray.length !== 3 || !o.tray.every(okPiece)) throw new Error("bad save: tray");
     const num = v => Number.isFinite(v) ? v : 0;
-    return { grid: o.grid, tray: o.tray, score: num(o.score), combo: num(o.combo), sinceClear: num(o.sinceClear), moves: num(o.moves),
+    return { grid: o.grid, tray: o.tray, score: num(o.score), combo: num(o.combo), sinceClear: num(o.sinceClear), moves: num(o.moves), maxCombo: num(o.maxCombo), lines: num(o.lines),
       goals: Array.isArray(o.goals) && (mode === "classic" || o.goals.length) ? o.goals : S.goals, over: !!o.over, won: !!o.won };
   }
 

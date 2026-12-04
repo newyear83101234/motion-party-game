@@ -1,9 +1,10 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=8";
+import * as C from "./blocks-core.js?v=9";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
-let W = 0, H = 0, DPR = 1, now = 0;
+const bgCv = $("bg"), bgx = bgCv.getContext("2d", { alpha: false });
+let W = 0, H = 0, DPR = 1, now = 0, bgT = -1e9;
 const L = {};                 // 版面（layout() 算）
 let game = null;              // createGame() 回傳的一局
 let locked = false;           // 結束／過關演出中不能操作
@@ -168,7 +169,7 @@ async function netBoard() {
   try {
     const rows = await rpc("bb_board", { p_limit: 5, p_device: id });
     if (id !== deviceId) return null;   // 等的時候換人了，這份的「我」標記不對
-    onlineTop = { rows, at: Date.now() }; store.set("top_cache", onlineTop); return onlineTop;
+    onlineTop = { rows, at: Date.now(), dev: id }; store.set("top_cache", onlineTop); return onlineTop;
   } catch { return null; }
 }
 async function netMe() {
@@ -242,14 +243,26 @@ function blockSprite(k, s) {
   g.fillStyle = "rgba(255,255,255,.38)"; g.beginPath(); g.ellipse(px * 0.34, px * 0.3, px * 0.12, px * 0.06, -0.6, 0, Math.PI * 2); g.fill();
   sprites.set(key, cvs); return cvs;
 }
-// 👍 圖（emoji 畫一次存起來）
-function thumbSprite(s) {
-  const px = qpx(s), key = "t|" + px;
+// emoji 圖（畫一次存起來）
+function emojiSprite(ch, s) {
+  const px = qpx(s), key = ch + "|" + px;
   let cvs = sprites.get(key); if (cvs) return cvs;
   cvs = document.createElement("canvas"); cvs.width = cvs.height = px;
   const g = cvs.getContext("2d"); g.font = `${Math.round(px * 0.82)}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("👍", px / 2, px * 0.54);
+  g.fillText(ch, px / 2, px * 0.54);
   sprites.set(key, cvs); return cvs;
+}
+// 柔光圓（畫一次存起來；取代每幀做模糊的 shadowBlur，手機上差很多）
+function drawGlow(col, x, y, r, a) {
+  const key = "w" + col;
+  let cvs = sprites.get(key);
+  if (!cvs) {
+    cvs = document.createElement("canvas"); cvs.width = cvs.height = 128;
+    const g = cvs.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, col); gr.addColorStop(0.35, col + "99"); gr.addColorStop(1, col + "00");
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); sprites.set(key, cvs);
+  }
+  const old = ctx.globalAlpha; ctx.globalAlpha = old * a; ctx.drawImage(cvs, x - r, y - r, r * 2, r * 2); ctx.globalAlpha = old;
 }
 // 寶石圖示
 const GEM_COL = { r: "#ff3b5c", b: "#3aa7ff", g: "#2fd27a", y: "#ffcc1f" };
@@ -287,6 +300,7 @@ function layout() {
   // 畫布像素上限約 400 萬：手機不受影響（維持最高 2.5 倍），平板這種大螢幕才降一點，不然每幀要塗的面積太大會掉幀、發燙
   DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2.5, Math.sqrt(4e6 / Math.max(1, W * H))));
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  bgCv.width = Math.ceil(W / 2); bgCv.height = Math.ceil(H / 2); bgT = -1e9;
   const sa = parseFloat(getComputedStyle(probe).paddingTop) || 0;
   const hud = Math.min(170, Math.max(104, H * 0.17)) + sa;
   const BS = Math.max(120, Math.floor(Math.min(W - 20, (H - hud - 16) / 1.42, 620)));
@@ -306,10 +320,9 @@ function layout() {
     L.sx = [0, 1, 2].map(() => L.bx + B + col / 2);
     L.sy = [0, 1, 2].map(i => t0 + sh * (i + 0.5));
     L.hx = col / 2; L.colW = col; L.hud = sa + H * 0.72; L.scoreMax = col * 0.21;
-    L.comboY = sa + H * 0.72 * 0.62 + 58;
   } else {
-    L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + free * 0.15);
-    const ty = L.by + B + free * 0.22 + T / 2;
+    L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + Math.min(free * 0.6, Math.max(free * 0.15, 24)));   // 至少留 24 給連擊提示條
+    const ty = L.by + B + Math.min(free * 0.22, Math.max(0, H - L.by - B - T)) + T / 2;
     L.slotW = B / 3; L.slotH = T;
     L.sx = [0, 1, 2].map(i => L.bx + L.slotW * (i + 0.5));
     L.sy = [ty, ty, ty];
@@ -379,6 +392,10 @@ const sfx = {
   praise() { [0, 5, 9, 12, 17, 21].forEach((n, i) => tone(semi(1046.5, n), 0.18, { vol: 0.08, at: 0.12 + i * 0.04 })); },
   over() { [0, -3, -7, -12].forEach((n, i) => tone(semi(392, n), 0.35, { type: "triangle", vol: 0.2, at: i * 0.18 })); },
   win() { [0, 4, 7, 12, 7, 12, 16].forEach((n, i) => tone(semi(523.25, n), 0.28, { type: "triangle", vol: 0.22, at: i * 0.11 })); },
+  warn() { tone(660, 0.09, { type: "triangle", vol: 0.16 }); tone(660, 0.09, { type: "triangle", vol: 0.16, at: 0.13 }); },   // 連擊快斷了
+  lost() { tone(294, 0.2, { type: "triangle", vol: 0.14, to: 196 }); },
+  mile() { [0, 7, 12, 16, 19, 24].forEach((n, i) => tone(semi(659.25, n), 0.22, { type: "triangle", vol: 0.15, at: 0.1 + i * 0.05 })); },
+  deal() { [0, 1, 2].forEach(i => tone(semi(740, i * 2), 0.045, { vol: 0.05, at: 0.08 + i * 0.07 })); },
   gem() { tone(1568, 0.12, { vol: 0.12 }); tone(2093, 0.15, { vol: 0.1, at: 0.05 }); },
 };
 const vib = ms => { if (opts.vib && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* 不支援 */ } };
@@ -450,6 +467,9 @@ let patT = -1e9, patCells = [];   // Pattern Finished!：盤面格子變發光�
 let titleT = -1e9, titleTxt = "";  // 冒險／每日開局的目標標題卡
 let gemShow = 0;             // 分數後面那顆連擊鑽石的顯示大小（0 = 沒有）
 let beams = [];              // 消行光束
+let rings = [];              // 消行時從落點往外擴的衝擊波
+let badgeT = -1e9, comboLostT = -1e9;   // 連擊提示條：剛加連擊（彈一下）、剛斷掉（淡出）的時間
+let bannerFree = 0;          // 大橫幅字（加成／超過誰／新紀錄）一個一個出，不要疊在一起
 let trauma = 0;              // 震動量（大事件加，每幀衰減；位移 = trauma² × 上限）
 let heat = 0;                // 連擊熱度 0~1（背景變暖、棋盤框發光）
 let introT = -1e9, scorePulse = -1e9, flashT = -1e9;
@@ -477,7 +497,7 @@ function addText(str, x, y, size, color, { dur = 900, delay = 0, stroke = "#1b24
 function resetFx() {
   runId++;
   pops.clear(); bursts = []; parts = []; texts = []; flyGems = []; beams = []; drag = null; backAnim = null;
-  trauma = 0; introT = now; scoreTw = null; stickers = []; patT = -1e9; gemShow = 0; titleT = -1e9;
+  trauma = 0; heat = 0; rings = []; badgeT = comboLostT = -1e9; bannerFree = 0; introT = now; scoreTw = null; stickers = []; patT = -1e9; gemShow = 0; titleT = -1e9;
   trayIn = [now, now + 70, now + 140]; overT = -1; locked = false;
 }
 function startClassic(fresh) {
@@ -487,6 +507,29 @@ function startClassic(fresh) {
   if (!game) { game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
   bestAtStart = best = P().b; recordShown = game.S.score > bestAtStart;   // 接著玩的那局已經破過紀錄就不再放一次煙火
   dispScore = game.S.score; resetFx(); show(null); saveGame();
+  if (!onlineTop || onlineTop.dev !== deviceId || !(Date.now() - onlineTop.at < 600000)) netBoard();   // 畫面上「差幾分超過誰」用；10 分鐘內抓過就不重抓
+}
+// ── 追分目標：比現在分數高的人裡最近的一位（或自己的最高分）。名字與分數都是排行榜上真的 ──
+function rivals() { return onlineTop && onlineTop.dev === deviceId ?   // 換人後要等重抓，不然會把自己當成對手
+  onlineTop.rows.filter(r => !r.is_me && Number(r.score) > 0).map(r => ({ n: cleanName(r.name) || "玩家", s: Number(r.score) })) : []; }
+function nextRival(score) { return rivals().filter(r => r.s >= score).sort((a, b) => a.s - b.s)[0] || null; }
+let goalKey = "", goalTxt = "";
+function goalText() {
+  const s = game.S.score, key = s + "|" + bestAtStart + "|" + (onlineTop ? onlineTop.at : 0) + "|" + deviceId;
+  if (key === goalKey) return goalTxt;
+  goalKey = key;
+  const r = nextRival(s), own = bestAtStart >= s && bestAtStart > 0;
+  if (own && (!r || bestAtStart <= r.s)) goalTxt = "🎯 差 " + (bestAtStart - s + 1).toLocaleString() + " 分破紀錄";
+  else if (r) goalTxt = "🎯 差 " + (r.s - s + 1).toLocaleString() + " 分超過 " + r.n;
+  else goalTxt = rivals().length ? "🥇 目前全部最高分！" : "";
+  return goalTxt;
+}
+// 大橫幅字：排隊出現；y 選跟消除字相反的那半邊
+function banner(str, y, fx) {
+  const t0 = Math.max(now + 320, bannerFree), rid = runId; bannerFree = t0 + 1150;
+  texts.push({ kind: "mile", str, x: L.bx + L.B / 2, y, size: L.cell * 0.82, t0, dur: 1500 });
+  wake(t0 - now + 3000);
+  if (fx) setTimeout(() => { if (rid === runId && !current) fx(); }, t0 - now);
 }
 function startLevel(n, fresh, mode = "adventure") {
   const key = mode === "daily" ? "save_daily" : "save_adv";
@@ -535,7 +578,7 @@ const endDrag = (e, cancel) => {
   const d = drag; drag = null;
   au();
   if (current || locked) return;                // 拖曳中跳出暫停等畫面 → 不放
-  if (d.snap && !cancel) doPlace(d.i, d.snap.r, d.snap.c);
+  if (d.snap && !cancel) { const sh = game.slotShape(d.i); doPlace(d.i, d.snap.r, d.snap.c, { x: d.px - liftX(sh), y: d.py - lift(sh) }); }
   else { const sh = game.slotShape(d.i); backAnim = { i: d.i, x: d.px - liftX(sh), y: d.py - lift(sh), t0: now }; if (L.side ? d.px < L.bx + L.B : d.py < L.by + L.B) sfx.back(); }
 };
 cv.addEventListener("pointerup", e => endDrag(e, false));
@@ -557,17 +600,21 @@ function updateSnap() {
 
 // ── 放下 ──
 function cellXY(r, c) { return [L.gx + (c + 0.5) * L.cell, L.gy + (r + 0.5) * L.cell]; }
-function doPlace(i, r, c) {
+// from：放手時方塊中心在畫面上的位置（有給就從那裡滑進格子，不會瞬間跳過去）
+function doPlace(i, r, c, from) {
   wake(4500);
   const p = game.S.tray[i], s = C.SHAPE_BY_ID[p.id];
+  const prevCombo = game.S.combo, prevScore = game.S.score;
   const ev = game.place(i, r, c);
   if (!ev) return;
-  ev.placed.forEach(q => pops.set(q.r * C.N + q.c, now));
   sfx.place(); vib(8);
   stats.blocks++; stats.lines += ev.lines; stats.bestCombo = Math.max(stats.bestCombo, ev.combo); stats.maxLines = Math.max(stats.maxLines, ev.lines);
   if (ev.allClear) stats.allClears++;
   store.set("stats", stats);
   const [cx, cy] = cellXY(r + (s.h - 1) / 2, c + (s.wd - 1) / 2);
+  const dx = from ? from.x - cx : 0, dy = from ? from.y - cy : 0;
+  ev.placed.forEach(q => pops.set(q.r * C.N + q.c, { t0: now, dx, dy }));
+  let bannerY = L.gy + L.cell * 1.1;
   if (ev.lines) {
     const cr = r + s.h / 2, cc = c + s.wd / 2;
     for (const q of ev.cleared) {
@@ -583,6 +630,10 @@ function doPlace(i, r, c) {
     const mx = ev.cleared.reduce((a, q) => a + q.c, 0) / ev.cleared.length, top = Math.min(...ev.cleared.map(q => q.r));
     const ax = Math.min(L.gx + L.cell * 5.5, Math.max(L.gx + L.cell * 2.5, L.gx + (mx + 0.5) * L.cell));
     const ay = L.gy + Math.min(4.6, Math.max(0.45, top - 0.2)) * L.cell;
+    if (ay < L.gy + L.cell * 3) bannerY = L.gy + L.cell * 6.8;
+    badgeT = now;
+    rings.push({ x: cx, y: cy, R: L.cell * (2.2 + ev.lines * 1.1 + Math.min(10, Cs) * 0.12), k: p.k, t0: now });
+    if (ev.lines >= 3) rings.push({ x: cx, y: cy, R: L.cell * (3 + ev.lines * 1.3), k: p.k, t0: now + 110 });
     texts.push({ kind: "gain", str: "+" + gain.toLocaleString(), x: ax, y: ay, size: L.cell * Math.min(0.85, 0.48 + 0.07 * Math.log10(gain + 1)), t0: now + 60, dur: 1100 });
     let yy = ay + L.cell * (ev.lines >= 4 ? 1.05 : 0.72);
     if (ev.praise) { texts.push({ kind: "praise", str: ev.praise, x: ax, y: yy, size: L.cell * 0.82, t0: now + 90, dur: 1300 }); sfx.praise(); yy += L.cell * 0.95; }
@@ -591,24 +642,36 @@ function doPlace(i, r, c) {
     if (ev.lines >= 2) for (const q of ev.placed) if (ev.cleared.some(x => x.r === q.r && x.c === q.c)) stickers.push({ r: q.r, c: q.c, t0: now + 40 });
     // 大消除或高連擊：棋盤四周飛亮片
     if (ev.lines >= 3 || Cs >= 5) edgeSparks(18 + Math.min(30, Cs * 2));
+    // 每 5 連擊：加成升一級
+    if (Cs >= 5 && Cs % 5 === 0 && !ev.won) banner("連擊加成 ×" + C.comboBonus(Cs) + "！", bannerY, () => { sfx.mile(); vib([20, 30, 20, 30, 40]); edgeSparks(36); flashT = now; });
     if (ev.allClear) { texts.push({ kind: "praise", str: "Board Clear!", x: W / 2, y: L.gy + L.cell * 5.9, size: L.cell * 0.9, t0: now + 250, dur: 1700 }); confetti(70, L.by + L.B / 2); }
     if (ev.patternDone) {
       patT = now + 120; patCells = ev.cleared.map(q => [q.r, q.c]);
       texts.push({ kind: "pattern", str: "Pattern Finished!", x: W / 2, y: L.gy + L.cell * 4.2, size: L.cell * 0.9, t0: now + 150, dur: 1800 });
       const rid = runId; setTimeout(() => { if (rid === runId) sfx.win(); }, 150);
     }
+    if (ev.allClear || ev.patternDone) bannerFree = Math.max(bannerFree, now + 1700);
     trauma = Math.min(1, trauma + (ev.lines >= 3 ? 0.32 + 0.12 * (ev.lines - 3) : 0) + (ev.allClear ? 0.45 : 0));
     if (ev.lines >= 4 || ev.allClear) flashT = now;
     if (ev.pts.total >= 150) scorePulse = now + 380;
   }
   scoreTo(game.S.score, ev.pts.total, ev.lines ? 380 : 0);
-  if (ev.refilled) trayIn = [now + 60, now + 130, now + 200];
+  if (ev.refilled) { trayIn = [now + 60, now + 130, now + 200]; if (!ev.over) sfx.deal(); }
+  // 連擊提示：只剩最後一塊機會 → 提醒；斷了 → 提示條淡出
+  if (!ev.lines && !ev.over) {
+    if (ev.combo >= 1 && C.SCORE.comboGrace - game.S.sinceClear === 1) { sfx.warn(); vib([12, 60, 12]); }
+    else if (prevCombo >= 2 && !ev.combo) { comboLostT = now; sfx.lost(); }
+  }
+  // 這一步超過了排行榜上的誰（一次超過好幾位就講最高的那位）
+  if (game.S.mode === "classic") {
+    const beat = rivals().filter(x => x.s >= prevScore && x.s < game.S.score).sort((a, b) => b.s - a.s)[0];
+    if (beat && !ev.over) banner("超過 " + beat.n + "！", bannerY, () => { sfx.praise(); confetti(36, L.sa + 40); });
+  }
   if (game.S.mode === "classic" && game.S.score > best) {
     best = game.S.score;   // 只先記在畫面上；結束時確定是誰玩的，才記到那個人名下（commitOver）
     if (!recordShown && bestAtStart > 0) {
       recordShown = true;
-      texts.push({ kind: "praise", str: "New Best!", x: W / 2, y: L.by + L.cell * 1.2, size: L.cell * 0.85, t0: now + 300, dur: 1800 });
-      const rid = runId; setTimeout(() => { if (rid === runId) { confetti(60, L.sa + 40); sfx.win(); } }, 300);
+      banner("New Best!", bannerY, () => { confetti(60, L.sa + 40); sfx.win(); });
     }
   }
   // 先記進度再演（演出中關掉 App 也不會白打）
@@ -639,6 +702,7 @@ function commitOver(i) {
   creditScore(p, o.s, o.m); store.del("over_wait");
   $("overBest").textContent = "👑 " + p.b.toLocaleString();
   $("overNew").style.display = isNew ? "" : "none";
+  renderNear();
   $("overRankMsg").textContent = "🌏 上傳成績到排行榜…";
   renderOverWho();
   netSubmit(o.s, o.m, p).then(me => me ? netBoard().then(top => ({ me, top })) : null).then(res => {
@@ -646,8 +710,15 @@ function commitOver(i) {
     if (!res) { $("overRankMsg").textContent = "沒網路，成績等等會補上傳"; return; }
     const who = p.n ? p.n + " " : "";
     $("overRankMsg").textContent = res.me.rank === 1 ? `🥇 ${who}排行第一名！（共 ${res.me.players} 人）` : `🌏 ${who}排行第 ${res.me.rank} 名（共 ${res.me.players} 人）`;
-    if (res.top) renderOnline($("overRank"), res.top);
+    if (res.top) { renderOnline($("overRank"), res.top); renderNear(); }
   });
+}
+// 結束畫面：這局的亮點＋離下一個目標多近（都是真的數字；差太遠的紀錄不提，改講最近的一位）
+function renderNear() {
+  const S = game.S, b = P().b, r = nextRival(S.score);
+  $("overStat").textContent = [S.maxCombo ? "🔥 最高 Combo " + S.maxCombo : "", S.lines ? "💥 消了 " + S.lines + " 條" : ""].filter(Boolean).join("　");
+  $("overNear").textContent = b > S.score && S.score >= b * 0.6 ? "只差 " + (b - S.score + 1).toLocaleString() + " 分就破紀錄！"
+    : r ? "再 " + (r.s - S.score + 1).toLocaleString() + " 分就超過 " + r.n : "";
 }
 // 離開結束畫面時還沒選人：就記給現在這位
 function settleOver() { if (over && over.to < 0) commitOver(curIdx); over = null; }
@@ -664,7 +735,7 @@ function overSeq() {
       $("overBest").textContent = "👑 " + Math.max(P().b, game.S.score).toLocaleString();
       $("overNew").style.display = isNew ? "" : "none";
       $("overRankBox").style.display = over ? "" : "none";
-      $("overRank").innerHTML = "";
+      $("overRank").innerHTML = ""; renderNear();
       show("sOver");
       if (over) {
         // 破紀錄的成績一上傳就改不回來，所以先問是誰玩的；沒破紀錄的直接記給現在這位（點別的名字可以改）
@@ -678,7 +749,7 @@ function overSeq() {
       $("bNext").style.display = "none";
       show("sResult");
     }
-  }, 1500);
+  }, 1200);
 }
 function confetti(n, y) {
   for (let k = 0; k < n; k++) {
@@ -708,22 +779,24 @@ function mixHex(a, b, t) {
   const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), ch = sh => Math.round(lerp(A >> sh & 255, B >> sh & 255, t));
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
-let bgGrad = null, bgKey = -1;   // 背景漸層：熱度沒明顯變就沿用，不用每幀重建
+let bgGrad = null, bgKey = -1;   // 背景漸層：熱度沒明顯變就沿用
 function drawBG() {
-  const key = Math.round(heat * 60);
+  ctx.clearRect(0, 0, W, H);
+  const step = (now - bgT) / 16.67; if (step < 2.8) return;   // 光點飄得很慢，每秒更新 20 次就夠
+  bgT = now;
+  const w = bgCv.width, h = bgCv.height, key = Math.round(heat * 60);
   if (!bgGrad || key !== bgKey) {
-    bgKey = key; bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgKey = key; bgGrad = bgx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, mixHex("#4b70d8", "#8b4fd6", key / 60)); bgGrad.addColorStop(1, mixHex("#2a3c8c", "#4a2a86", key / 60));
   }
-  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
-  const R = Math.max(W, H);
+  bgx.globalAlpha = 1; bgx.fillStyle = bgGrad; bgx.fillRect(0, 0, w, h);
+  const R = Math.max(w, h);
+  bgx.fillStyle = heat > 0.3 ? "#ffd2a8" : "#bcd0ff";
   for (const b of bokeh) {
-    b.y -= b.v * 16.67 * dt; if (b.y < -0.1) { b.y = 1.1; b.x = Math.random(); }
-    ctx.globalAlpha = b.a * (0.7 + 0.3 * Math.sin(now / 1500 + b.ph));
-    ctx.fillStyle = heat > 0.3 ? "#ffd2a8" : "#bcd0ff";
-    ctx.beginPath(); ctx.arc(b.x * W, b.y * H, b.r * R, 0, Math.PI * 2); ctx.fill();
+    b.y -= b.v * 16.67 * Math.min(6, step); if (b.y < -0.1) { b.y = 1.1; b.x = Math.random(); }
+    bgx.globalAlpha = b.a * (0.7 + 0.3 * Math.sin(now / 1500 + b.ph));
+    bgx.beginPath(); bgx.arc(b.x * w, b.y * h, b.r * R, 0, Math.PI * 2); bgx.fill();
   }
-  ctx.globalAlpha = 1;
 }
 let boardImg = null;          // 棋盤底板（含陰影）：layout 後畫一次，每幀直接貼
 function drawBoard() {
@@ -742,8 +815,9 @@ function drawBoard() {
   ctx.drawImage(boardImg, L.bx - m, L.by - m, L.B + m * 2, L.B + m * 2);
 }
 function drawBlock(k, x, y, s, gem) {
-  ctx.drawImage(blockSprite(k, s), x, y, s, s);
-  if (gem) { const gs = s * 0.74; ctx.drawImage(gemSprite(gem, gs), x + (s - gs) / 2, y + (s - gs) / 2, gs, gs); }
+  const b = s > L.tc * 1.15 ? L.cell : L.tc;   // 只用「棋盤／托盤」兩種大小的圖來縮放（原本縮小動畫每個尺寸都重畫一張，大消除時會卡）
+  ctx.drawImage(blockSprite(k, b), x, y, s, s);
+  if (gem) { const gs = s * 0.74; ctx.drawImage(gemSprite(gem, b * 0.74), x + (s - gs) / 2, y + (s - gs) / 2, gs, gs); }
 }
 function drawCells() {
   const S = game.S, pv = drag && drag.pv, pk = drag && game.S.tray[drag.i] ? game.S.tray[drag.i].k : 0;
@@ -761,10 +835,16 @@ function drawCells() {
       ctx.restore(); continue;
     }
     const pt = pops.get(r * C.N + c);
-    if (pt !== undefined) {
-      const t = (now - pt) / 160;
+    if (pt) {
+      const t = (now - pt.t0) / 230;
       if (t >= 1) pops.delete(r * C.N + c);
-      else { const sc = 1 + 0.14 * Math.sin(Math.PI * t); ox = oy = (L.cell - L.cell * sc) / 2; s = L.cell * sc; }
+      else {   // 從手上滑進格子（80ms）＋落地輕輕彈一下＋亮一下
+        const g = 1 - ease(Math.min(1, Math.max(0, now - pt.t0) / 80)), sc = 1 + 0.12 * Math.cos(Math.max(0, t) * Math.PI * 1.5) * (1 - t);
+        s = L.cell * sc; ox = (L.cell - s) / 2 + pt.dx * g; oy = (L.cell - s) / 2 + pt.dy * g;
+        drawBlock(k, L.gx + c * L.cell + ox, L.gy + r * L.cell + oy, s, x.gem);
+        ctx.globalAlpha = 0.4 * (1 - t); ctx.fillStyle = "#fff"; ctx.fillRect(L.gx + c * L.cell + ox, L.gy + r * L.cell + oy, s, s); ctx.globalAlpha = 1;
+        continue;
+      }
     }
     drawBlock(k, L.gx + c * L.cell + ox, L.gy + r * L.cell + oy, s, x.gem);
   }
@@ -825,6 +905,19 @@ function drawBeams() {
   });
   ctx.restore();
 }
+// 衝擊波：從落點往外擴、越來越細
+function drawRings() {
+  if (!rings.length) return;
+  ctx.save();
+  rings = rings.filter(q => {
+    const t = (now - q.t0) / 480; if (t >= 1) return false; if (t < 0) return true;
+    ctx.beginPath(); ctx.arc(q.x, q.y, q.R * ease(t), 0, Math.PI * 2);
+    ctx.globalAlpha = 0.3 * (1 - t); ctx.strokeStyle = PAL[q.k]; ctx.lineWidth = L.cell * 0.5 * (1 - t) + 2; ctx.stroke();
+    ctx.globalAlpha = 0.75 * (1 - t); ctx.strokeStyle = "#fff"; ctx.lineWidth = L.cell * 0.12 * (1 - t) + 1; ctx.stroke();
+    return true;
+  });
+  ctx.restore();
+}
 // 每 7 秒一道斜斜的光掃過棋盤
 function drawSheen() {
   const t = (now % 7000) / 1300; if (t > 1) return;
@@ -835,16 +928,23 @@ function drawSheen() {
   ctx.fillStyle = g; ctx.transform(1, 0, -0.35, 1, L.B * 0.2, 0); ctx.fillRect(L.bx - L.B, L.by, L.B * 3, L.B);
   ctx.restore();
 }
-// 連擊中：棋盤外框發光（越高連越暖）
+// 連擊中：棋盤外框發光（越高連越暖）；光框畫一次存起來，每幀只貼圖
 function drawComboGlow() {
-  const cb = game.S.combo; if (cb < 2 || overT >= 0) return;
-  const col = cb >= 8 ? "#ff6a3d" : cb >= 5 ? "#ffc23d" : "#5ee7ff";
-  // 發光用「幾條越來越粗、越來越淡的線」疊出來，不用 shadowBlur（手機上每幀模糊很吃效能）
-  const lw = 3 + Math.min(5, cb * 0.5), al = 0.55 + 0.3 * Math.sin(now / 160);
-  ctx.save(); ctx.strokeStyle = col;
-  rrect(ctx, L.bx - 2, L.by - 2, L.B + 4, L.B + 4, L.pad * 1.6 + 2);
-  for (const [w, k] of [[lw + 22, 0.07], [lw + 14, 0.11], [lw + 7, 0.2], [lw, 1]]) { ctx.lineWidth = w; ctx.globalAlpha = al * k; ctx.stroke(); }
-  ctx.restore();
+  const Cs = C.comboShown(game.S.combo); if (Cs < 2 || overT >= 0) return;
+  const col = Cs >= 10 ? "#ff5a3d" : Cs >= 5 ? "#ffc23d" : "#5ee7ff", key = "f" + col, m = 16, sz = L.B + m * 2;
+  let img = sprites.get(key);
+  if (!img) {
+    img = document.createElement("canvas"); img.width = img.height = Math.round(sz * DPR);
+    const g = img.getContext("2d"); g.scale(DPR, DPR); g.strokeStyle = col;
+    rrect(g, m - 2, m - 2, L.B + 4, L.B + 4, L.pad * 1.6 + 2);
+    for (const [w, a] of [[26, 0.1], [17, 0.14], [10, 0.25], [4, 1]]) { g.lineWidth = w; g.globalAlpha = a; g.stroke(); }
+    sprites.set(key, img);
+  }
+  ctx.globalAlpha = 0.6 + 0.3 * Math.sin(now / 170);
+  const e = m + Math.ceil(L.pad * 2), k = img.width / sz, x = L.bx - m, y = L.by - m;
+  const strip = (sx, sy, w, h) => ctx.drawImage(img, sx * k, sy * k, w * k, h * k, x + sx, y + sy, w, h);
+  strip(0, 0, sz, e); strip(0, sz - e, sz, e); strip(0, e, e, sz - 2 * e); strip(sz - e, e, e, sz - 2 * e);
+  ctx.globalAlpha = 1;
 }
 function edgeSparks(n) {
   for (let k = 0; k < n; k++) {
@@ -872,7 +972,7 @@ function drawStickers() {
       ctx.globalAlpha = 0.85; ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, R * sc, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1; const ts = L.cell * 0.68 * sc;
-      ctx.drawImage(thumbSprite(L.cell * 0.68), x - ts / 2, y - ts / 2, ts, ts);
+      ctx.drawImage(emojiSprite("👍", L.cell * 0.68), x - ts / 2, y - ts / 2, ts, ts);
     } else {
       const u = (t - 380) / 320;
       ctx.globalAlpha = 1 - u; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.2; ctx.lineCap = "round";
@@ -888,11 +988,11 @@ function drawStickers() {
 // Pattern Finished!：消掉的格子變成發光白框
 function drawPattern() {
   const t = (now - patT) / 900; if (t < 0 || t >= 1) return;
-  ctx.save(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.shadowColor = "#bfe8ff"; ctx.shadowBlur = 10;
-  ctx.globalAlpha = 1 - t;
+  ctx.save();
   ctx.beginPath();
   for (const [r, c] of patCells) { const x = L.gx + c * L.cell + 4, y = L.gy + r * L.cell + 4, w = L.cell - 8; ctx.moveTo(x + 5, y); ctx.arcTo(x + w, y, x + w, y + w, 5); ctx.arcTo(x + w, y + w, x, y + w, 5); ctx.arcTo(x, y + w, x, y, 5); ctx.arcTo(x, y, x + w, y, 5); ctx.closePath(); }
-  ctx.stroke();
+  ctx.globalAlpha = 0.35 * (1 - t); ctx.strokeStyle = "#bfe8ff"; ctx.lineWidth = 8; ctx.stroke();
+  ctx.globalAlpha = 1 - t; ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke();
   ctx.restore();
 }
 // 連擊中：分數後面一顆藍綠色鑽石，連越多越大（原版 9.6.8）
@@ -903,10 +1003,10 @@ function drawComboGem(cx, cy) {
   const R = L.cell * 0.62 * gemShow * (1 + 0.04 * Math.sin(now / 220));
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.shadowColor = "#5ef2ff"; ctx.shadowBlur = 18 * gemShow;
+  drawGlow("#5ef2ff", 0, 0, R * 2, 0.6);
   const g = ctx.createLinearGradient(0, -R, 0, R); g.addColorStop(0, "#9ffcff"); g.addColorStop(0.5, "#33d6e8"); g.addColorStop(1, "#0d8fb8");
   ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -R * 1.15); ctx.lineTo(R * 0.85, 0); ctx.lineTo(0, R * 1.15); ctx.lineTo(-R * 0.85, 0); ctx.closePath(); ctx.fill();
-  ctx.shadowBlur = 0; ctx.fillStyle = "rgba(255,255,255,.45)";
+  ctx.fillStyle = "rgba(255,255,255,.45)";
   ctx.beginPath(); ctx.moveTo(0, -R * 1.15); ctx.lineTo(R * 0.85, 0); ctx.lineTo(0, -R * 0.1); ctx.lineTo(-R * 0.85, 0); ctx.closePath(); ctx.fill();
   ctx.restore();
 }
@@ -941,8 +1041,19 @@ function drawPiece(p, cx, cy, cs, alpha = 1) {
   s.cells.forEach(([r, c], j) => drawBlock(p.k, x0 + c * cs, y0 + r * cs, cs, p.gems ? p.gems[j] : null));
   ctx.restore();
 }
+// 托盤三塊各自「放不放得下、最多能消幾條」：盤面變了才重算，不用每幀算
+let trayMemo = { key: "" };
+function trayInfo() {
+  const S = game.S, key = runId + "|" + S.moves + "|" + S.tray.map(p => p ? p.id : "-").join();
+  if (trayMemo.key !== key) {
+    const rows = C.gridRows(S.grid), sh = S.tray.map(p => p && C.SHAPE_BY_ID[p.id]);
+    trayMemo = { key, fits: sh.map(s => !!s && C.fitsAnywhere(rows, s)), lines: sh.map(s => s ? C.bestLines(rows, s) : 0) };
+  }
+  return trayMemo;
+}
+function comboDanger() { const S = game.S; return S.combo >= 1 && overT < 0 && !locked && C.SCORE.comboGrace - S.sinceClear === 1; }
 function drawTray() {
-  const rows = C.gridRows(game.S.grid);
+  const info = trayInfo(), danger = comboDanger();
   game.S.tray.forEach((p, i) => {
     if (!p || (drag && drag.i === i)) return;
     let cx = L.sx[i], cy = L.sy[i], a = 1;
@@ -953,8 +1064,9 @@ function drawTray() {
       if (k >= 1) backAnim = null;
       else { const cs = lerp(L.cell, trayCS(C.SHAPE_BY_ID[p.id]), e); drawPiece(p, lerp(backAnim.x, cx, e), lerp(backAnim.y, cy, e), cs); return; }
     }
-    const fits = C.fitsAnywhere(rows, C.SHAPE_BY_ID[p.id]);
-    const br = fits && overT < 0 ? 1 + 0.03 * Math.sin(now / 420 + i * 1.9) : 1;
+    const fits = info.fits[i], save = danger && info.lines[i] > 0, sh = C.SHAPE_BY_ID[p.id];
+    if (save) drawGlow("#ffe14a", cx, cy, trayCS(sh) * Math.max(sh.wd, sh.h) * 0.5 + L.cell * 0.95, a * (0.75 + 0.25 * Math.sin(now / 150)));
+    const br = save ? 1.06 + 0.06 * Math.sin(now / 150) : fits && overT < 0 ? 1 + 0.03 * Math.sin(now / 420 + i * 1.9) : 1;
     drawPiece(p, cx, cy, trayCS(C.SHAPE_BY_ID[p.id]) * br, fits || overT >= 0 ? a : a * 0.35);
   });
 }
@@ -974,51 +1086,62 @@ const PRAISE_STYLE = {
   "Excellent!": ["#fff27a", "#ffbe1f", "#7a3b00"], "Amazing!": ["#ffb35c", "#ff5e3a", "#6e1600"],
   "Unbelievable!": ["rainbow", "rainbow", "#3a1166"], "New Best!": ["rainbow", "rainbow", "#3a1166"], "Board Clear!": ["rainbow", "rainbow", "#3a1166"],
 };
-function fancyText(o, t) {
-  const sc = t < 0.16 ? lerp(0.3, 1.18, ease(t / 0.16)) : t < 0.28 ? lerp(1.18, 1, (t - 0.16) / 0.12) : 1 + (t - 0.28) * 0.06;
-  const a = t > 0.75 ? 1 - (t - 0.75) / 0.25 : 1;
-  ctx.save(); ctx.globalAlpha = a; ctx.translate(o.x, o.y - (o.kind === "gain" ? t * L.cell * 0.5 : 0)); ctx.scale(sc, sc);
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
-  const grad = (w, c1, c2) => {
-    if (c1 === "rainbow") { const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0), h0 = (now / 5) % 360; for (let k = 0; k <= 6; k++) g.addColorStop(k / 6, `hsl(${(h0 + k * 55) % 360},100%,64%)`); return g; }
-    const g = ctx.createLinearGradient(0, -o.size * 0.5, 0, o.size * 0.5); g.addColorStop(0, c1); g.addColorStop(1, c2); return g;
-  };
+// 把一個特效字畫成圖（描邊、漸層、光暈都在這裡做一次）
+function textImage(o) {
+  const cvs = document.createElement("canvas"), g = cvs.getContext("2d"), Z = DPR * 1.1;
+  const combo = o.kind === "combo", it = combo ? "italic " : "";
+  g.font = it + font(o.size);
+  let w = g.measureText(combo ? "Combo" : o.str).width, w2 = 0;
+  if (combo && o.str) { g.font = it + font(o.size * 1.3); w2 = g.measureText(o.str).width + o.size * 0.12; }
+  if ((o.kind === "mile" || o.kind === "pattern") && w > L.B * 0.92) { o.size *= L.B * 0.92 / w; w = L.B * 0.92; }   // 名字長也不要超出棋盤
+  const sz = o.size, cw = w + w2 + sz * 2.4, ch = sz * 2.6;
+  cvs.width = Math.ceil(cw * Z); cvs.height = Math.ceil(ch * Z);
+  g.scale(Z, Z); g.translate(cw / 2, ch / 2);
+  g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+  const vgrad = (c1, c2) => { const q = g.createLinearGradient(0, -sz * 0.5, 0, sz * 0.5); q.addColorStop(0, c1); q.addColorStop(1, c2); return q; };
   if (o.kind === "gain") {
-    ctx.font = font(o.size); ctx.shadowColor = "rgba(255,200,60,.9)"; ctx.shadowBlur = o.size * 0.5;
-    ctx.lineWidth = o.size * 0.2; ctx.strokeStyle = "#3a2066"; ctx.strokeText(o.str, 0, 0);
-    ctx.shadowBlur = 0; ctx.fillStyle = "#fff"; ctx.fillText(o.str, 0, 0);
-  } else if (o.kind === "combo") {
+    g.font = font(sz); g.shadowColor = "rgba(255,200,60,.9)"; g.shadowBlur = sz * 0.5 * Z;
+    g.lineWidth = sz * 0.2; g.strokeStyle = "#3a2066"; g.strokeText(o.str, 0, 0);
+    g.shadowBlur = 0; g.fillStyle = "#fff"; g.fillText(o.str, 0, 0);
+  } else if (combo) {
     // 「Combo」斜體白藍＋大一號的金色數字
-    if (o.w1 === undefined) { ctx.font = "italic " + font(o.size); o.w1 = ctx.measureText("Combo").width; ctx.font = "italic " + font(o.size * 1.3); o.w2 = o.str ? ctx.measureText(o.str).width + o.size * 0.12 : 0; }
-    const w1 = o.w1, w2 = o.w2;
-    const x0 = -(w1 + w2) / 2;
-    ctx.textAlign = "left"; ctx.lineWidth = o.size * 0.22; ctx.strokeStyle = "#13286e";
-    ctx.font = "italic " + font(o.size); ctx.strokeText("Combo", x0, 0);
-    const g = ctx.createLinearGradient(0, -o.size * 0.5, 0, o.size * 0.5); g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#8fd8ff");
-    ctx.fillStyle = g; ctx.fillText("Combo", x0, 0);
+    const x0 = -(w + w2) / 2, x1 = x0 + w + sz * 0.12;
+    g.textAlign = "left"; g.lineWidth = sz * 0.22; g.strokeStyle = "#13286e";
+    g.font = it + font(sz); g.strokeText("Combo", x0, 0);
+    g.fillStyle = vgrad("#ffffff", "#8fd8ff"); g.fillText("Combo", x0, 0);
     if (o.str) {
-      ctx.font = "italic " + font(o.size * 1.3); ctx.lineWidth = o.size * 0.26; ctx.strokeText(o.str, x0 + w1 + o.size * 0.12, -o.size * 0.06);
-      ctx.fillStyle = grad(0, "#fff27a", "#ff9d1f"); ctx.fillText(o.str, x0 + w1 + o.size * 0.12, -o.size * 0.06);
+      g.font = it + font(sz * 1.3); g.lineWidth = sz * 0.26; g.strokeText(o.str, x1, -sz * 0.06);
+      g.fillStyle = vgrad("#fff27a", "#ff9d1f"); g.fillText(o.str, x1, -sz * 0.06);
     }
   } else {
-    const [c1, c2, st] = o.kind === "pattern" ? ["#e8ff6a", "#7fe03a", "#1f5a12"] : (PRAISE_STYLE[o.str] || ["#fff", "#ddd", "#1b2466"]);
-    ctx.font = font(o.size); if (o.w === undefined) o.w = ctx.measureText(o.str).width; const w = o.w;
+    const [c1, c2, st] = o.kind === "pattern" ? ["#e8ff6a", "#7fe03a", "#1f5a12"] : o.kind === "mile" && o.str !== "New Best!" ? ["#fff27a", "#ff8a2a", "#6e1600"] : (PRAISE_STYLE[o.str] || ["#fff", "#ddd", "#1b2466"]);
+    g.font = font(sz);
     // Excellent 以上：後面一道彩虹拱門（原版）
     if (o.str === "Excellent!" || o.str === "Amazing!" || o.str === "Unbelievable!") {
       const cols = ["#ff4d4d", "#ff9d2e", "#ffe04a", "#5fe04a", "#3ab6ff", "#9b5cff"];
-      ctx.lineWidth = o.size * 0.1;
-      cols.forEach((cc, k) => { ctx.strokeStyle = cc; ctx.beginPath(); ctx.ellipse(0, o.size * 0.25, w * 0.46 - k * o.size * 0.09, o.size * 0.95 - k * o.size * 0.09, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); });
+      g.lineWidth = sz * 0.1;
+      cols.forEach((cc, k) => { g.strokeStyle = cc; g.beginPath(); g.ellipse(0, sz * 0.25, w * 0.46 - k * sz * 0.09, sz * 0.95 - k * sz * 0.09, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); });
     }
-    ctx.lineWidth = o.size * 0.24; ctx.strokeStyle = st; ctx.strokeText(o.str, 0, 0);
-    ctx.lineWidth = o.size * 0.08; ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.strokeText(o.str, 0, 0);
-    ctx.fillStyle = grad(w, c1, c2); ctx.fillText(o.str, 0, 0);
+    g.lineWidth = sz * 0.24; g.strokeStyle = st; g.strokeText(o.str, 0, 0);
+    if (o.kind !== "mile") { g.lineWidth = sz * 0.08; g.strokeStyle = "rgba(255,255,255,.85)"; g.strokeText(o.str, 0, 0); }   // 中文筆畫密，加內白邊會糊
+    if (c1 === "rainbow") { const q = g.createLinearGradient(-w / 2, 0, w / 2, 0); for (let k = 0; k <= 6; k++) q.addColorStop(k / 6, `hsl(${k * 55},100%,64%)`); g.fillStyle = q; }
+    else g.fillStyle = vgrad(c1, c2);
+    g.fillText(o.str, 0, 0);
     // 兩側 👍（Great 以上）
-    if (o.kind === "praise" && !/^(Good!|New Best!)$/.test(o.str)) {
-      const ts = o.size * 0.78, tim = thumbSprite(ts);
-      ctx.drawImage(tim, -w / 2 - o.size * 0.5 - ts / 2, -ts / 2, ts, ts); ctx.drawImage(tim, w / 2 + o.size * 0.5 - ts / 2, -ts / 2, ts, ts);
+    if (o.kind === "praise" && o.str !== "Good!") {
+      const ts = sz * 0.78, tim = emojiSprite("👍", ts);
+      g.drawImage(tim, -w / 2 - sz * 0.5 - ts / 2, -ts / 2, ts, ts); g.drawImage(tim, w / 2 + sz * 0.5 - ts / 2, -ts / 2, ts, ts);
     }
   }
-  ctx.restore();
+  return { cvs, w: cw, h: ch };
+}
+function fancyText(o, t) {
+  if (!o.img) o.img = textImage(o);
+  const sc = t < 0.16 ? lerp(0.3, 1.18, ease(t / 0.16)) : t < 0.28 ? lerp(1.18, 1, (t - 0.16) / 0.12) : 1 + (t - 0.28) * 0.06;
+  const w = o.img.w * sc, h = o.img.h * sc, y = o.y - (o.kind === "gain" ? t * L.cell * 0.5 : 0);
+  ctx.globalAlpha = t > 0.75 ? 1 - (t - 0.75) / 0.25 : 1;
+  ctx.drawImage(o.img.cvs, o.x - w / 2, y - h / 2, w, h);
+  ctx.globalAlpha = 1;
 }
 function drawTexts() {
   texts = texts.filter(o => {
@@ -1060,7 +1183,9 @@ function drawHUD() {
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   if (S.mode === "classic") {
     ctx.textAlign = "left"; ctx.font = font(20); ctx.fillStyle = "#ffd54a";
-    ctx.fillText("👑 " + Math.max(best, S.score).toLocaleString(), 16, top + 36);
+    const crown = "👑 " + Math.max(best, S.score).toLocaleString();
+    ctx.fillText(crown, 16, top + 36);
+    const crownW = ctx.measureText(crown).width;
     ctx.textAlign = "center";
     const hx = L.hx;   // 分數區的中心：直放＝畫面中間，橫放＝左欄中間
     let sz = Math.min(64, (L.hud - top) * 0.42, L.scoreMax) * (1 + 0.2 * Math.max(0, 1 - (now - scorePulse) / 320));
@@ -1072,6 +1197,16 @@ function drawHUD() {
     drawComboGem(hx, y);
     ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = sz * 0.12; ctx.strokeStyle = "#1d2a66";
     ctx.strokeText(Math.round(dispScore).toLocaleString(), hx, y); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString(), hx, y);
+    // 追分目標：直放在皇冠和齒輪中間，橫放在皇冠下面（畫在鑽石之後才不會被蓋到）
+    const gt = overT < 0 ? goalText() : "";
+    if (gt) {
+      const x0 = 16 + crownW + 12, x1 = L.gear.x - L.gear.r - 8;
+      ctx.font = font(14, 800); ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(29,42,102,.75)";
+      ctx.textAlign = L.side ? "left" : "right";
+      const gx = L.side ? 16 : x1, gy = top + (L.side ? 62 : H < 720 ? 28 : 36), mw = L.side ? L.colW - 28 : Math.max(60, x1 - x0);
+      const gw = ctx.measureText(gt).width; if (gw > mw) ctx.font = font(14 * mw / gw, 800);
+      ctx.strokeText(gt, gx, gy); ctx.fillText(gt, gx, gy); ctx.textAlign = "center";
+    }
   } else {
     const hx = L.hx;
     ctx.font = font(20); ctx.fillStyle = "#dfe6ff"; ctx.fillText(S.mode === "daily" ? "📅 每日挑戰 " + Math.floor(S.level / 100 % 100) + "/" + S.level % 100 : "第 " + S.level + " 關", hx, top + 36);
@@ -1088,31 +1223,48 @@ function drawHUD() {
       }
       const bump = chipBump[g.gem] ? Math.max(0, 1 - (now - chipBump[g.gem]) / 250) : 0;
       const isz = 36 * (1 + bump * 0.25);
-      L.goalPos[g.gem] = [x - 18, y];
-      ctx.fillStyle = "rgba(0,0,0,.22)"; rrect(ctx, x - 44, y - 25, Math.min(chipW - 8, 92), 50, 25); ctx.fill();
-      ctx.drawImage(gemSprite(g.gem, isz), x - 18 - isz / 2, y - isz / 2, isz, isz);
+      const gk = Math.min(1, (chipW - 4) / 96), cx = x + (L.side ? -8 : 0);   // 一格完整要 96 寬
+      L.goalPos[g.gem] = [cx - 18 * gk, y];
+      ctx.save(); ctx.translate(cx, y); ctx.scale(gk, gk);
+      ctx.fillStyle = "rgba(0,0,0,.22)"; rrect(ctx, -44, -25, 90, 50, 25); ctx.fill();
+      ctx.drawImage(gemSprite(g.gem, 36), -18 - isz / 2, -isz / 2, isz, isz);
       const left = g.need - (gotDisp[g.gem] || 0);
       ctx.font = font(24); ctx.textAlign = "left"; ctx.lineJoin = "round"; ctx.lineWidth = 5; ctx.strokeStyle = "#1d2a66";
       const lt = left <= 0 ? "✓" : String(left);
-      ctx.strokeText(lt, x + 6, y + 1); ctx.fillStyle = left <= 0 ? "#6fdc4f" : "#fff"; ctx.fillText(lt, x + 6, y + 1);
+      ctx.strokeText(lt, 6, 1); ctx.fillStyle = left <= 0 ? "#6fdc4f" : "#fff"; ctx.fillText(lt, 6, 1);
+      ctx.restore();
       ctx.textAlign = "center";
     });
   }
 }
-// 連擊徽章：🔥 ×N，後面三個點＝還剩幾塊沒消就會斷
+// 連擊提示條（分數和棋盤中間）：現在幾連、三個點＝還剩幾塊機會、下次消除幾倍；只剩最後一塊時變紅
 function drawComboBadge() {
-  const S = game.S; if (S.combo < 2 || overT >= 0) return;
-  const y = L.side ? L.comboY : L.by - Math.min(26, (L.by - L.hud) * 0.5 + 6), left = C.SCORE.comboGrace - S.sinceClear;
-  const W = L.hx * 2;   // 這個函式裡的 W/2 都是「分數區中心」，橫放時在左欄
-  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  const sz = 20 + Math.min(8, S.combo);
-  ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = 5; ctx.strokeStyle = "#1d2a66";
-  const txt = "🔥 ×" + S.combo;
-  ctx.strokeText(txt, W / 2 - 14, y); ctx.fillStyle = S.combo >= 8 ? "#ff8a5c" : S.combo >= 5 ? "#ffd54a" : "#7ff0ff"; ctx.fillText(txt, W / 2 - 14, y);
-  const tw = ctx.measureText(txt).width;
-  for (let k = 0; k < C.SCORE.comboGrace; k++) {
-    ctx.beginPath(); ctx.arc(W / 2 - 14 + tw / 2 + 12 + k * 13, y, 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = k < left ? "#fff" : "rgba(255,255,255,.22)"; ctx.fill();
+  const S = game.S, lost = (now - comboLostT) / 1000, on = S.combo >= 1 && overT < 0;
+  if (!on && !(lost >= 0 && lost < 1 && overT < 0)) return;
+  const left = C.SCORE.comboGrace - S.sinceClear, Cs = C.comboShown(S.combo), danger = on && comboDanger();
+  const h0 = L.hud - L.sa, under = S.mode === "classic" ? L.sa + h0 * 0.62 + Math.min(64, h0 * 0.42) * 0.42 : L.sa + h0 * 0.66 + (S.goals[0] && S.goals[0].t === "score" ? 34 : 26);
+  const two = L.side && on, rowH = L.side ? 32 : Math.max(15, Math.min(34, L.by - under - 6)), h = two ? 62 : rowH, fs = rowH * 0.56;
+  const y = L.side ? L.sa + h0 * 0.66 + 44 + h / 2 : Math.min(L.by - h / 2 - 2, Math.max((under + L.by) / 2, under + h / 2));
+  const txt = !on ? "連擊斷了，再來！" : danger ? (trayInfo().lines.some(n => n > 0) ? "發亮的能救連擊！" : "連擊快斷了！") : Cs ? "Combo " + Cs : "再消就 Combo";
+  const mul = on ? "下次 ×" + C.comboMult(S.combo) : "";
+  const col = !on ? "#b9c2e6" : danger ? "#ffffff" : Cs >= 10 ? "#ff9a6a" : Cs >= 5 ? "#ffd54a" : "#8ff3ff";
+  ctx.save(); ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.font = font(fs);
+const ic = on ? rowH * 0.72 : 0, w1 = ctx.measureText(txt).width, dots = fs * 0.85 * 3, w2 = mul ? ctx.measureText(mul).width : 0;
+  const w = rowH + (two ? Math.max(ic + w1, dots + fs * 0.5 + w2) : ic + w1 + (on ? dots + fs * 0.6 + w2 : 0));
+  const pop = 1 + 0.22 * Math.max(0, 1 - (now - badgeT) / 260) + (danger ? 0.03 * Math.sin(now / 110) : 0);
+  const sc = Math.min(pop, (L.colW - 12) / w);
+  ctx.globalAlpha = on ? 1 : 1 - Math.max(0, lost - 0.5) * 2;
+  ctx.translate(L.hx, y); ctx.scale(sc, sc);
+  ctx.fillStyle = danger ? "#d8344f" : "rgba(14,20,60,.62)"; rrect(ctx, -w / 2, -h / 2, w, h, rowH / 2); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = danger ? "#ffe14a" : col; ctx.globalAlpha *= danger ? 1 : 0.7; ctx.stroke(); ctx.globalAlpha = on ? 1 : 1 - Math.max(0, lost - 0.5) * 2;
+  const y1 = two ? -h * 0.22 : 0, y2 = two ? h * 0.22 : 0;   // 兩行：上面字、下面點和倍率
+  let x = two ? -(ic + w1) / 2 : -w / 2 + rowH * 0.5;
+  if (on) { ctx.drawImage(emojiSprite("🔥", 26), x - rowH * 0.16, y1 - rowH * 0.36, rowH * 0.7, rowH * 0.7); x += ic; }
+  ctx.fillStyle = col; ctx.fillText(txt, x, y1 + 1); x += w1;
+  if (on) {
+    x = two ? -(dots + fs * 0.5 + w2) / 2 + fs * 0.3 : x + fs * 0.75;
+    for (let k = 0; k < C.SCORE.comboGrace; k++) { ctx.beginPath(); ctx.arc(x + k * fs * 0.85, y2, fs * 0.28, 0, Math.PI * 2); ctx.fillStyle = k < left ? (danger ? "#ffe14a" : "#fff") : "rgba(255,255,255,.22)"; ctx.fill(); }
+    ctx.fillStyle = "#ffe36a"; ctx.fillText(mul, two ? (dots + fs * 0.5 + w2) / 2 - w2 : w / 2 - rowH * 0.5 - w2, y2 + 1);
   }
   ctx.restore();
 }
@@ -1133,7 +1285,8 @@ function wake(ms = 3000) { busyUntil = Math.max(busyUntil, performance.now() + m
 ["pointerdown", "pointermove", "keydown"].forEach(evn => document.addEventListener(evn, () => wake(), { capture: true, passive: true }));
 function frame(t) {
   requestAnimationFrame(frame);
-  const idle = t > busyUntil && !drag && !backAnim && !parts.length && !texts.length && !bursts.length && !flyGems.length && !stickers.length;
+  const idle = t > busyUntil && !drag && !backAnim && !parts.length
+    && (current || (!texts.length && !bursts.length && !flyGems.length && !stickers.length && !rings.length));
   if (idle && t - lastT < 30) return;
   dt = lastT ? Math.min(3, (t - lastT) / 16.67) : 1; lastT = t;
   now = t;
@@ -1169,14 +1322,16 @@ function drawNoSpace() {
 }
 function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // 連擊越高背景越暖（2 連開始、10 連最熱），斷了慢慢退回藍色
+  const hot = game && !current && overT < 0 ? Math.min(1, Math.max(0, C.comboShown(game.S.combo) - 1) / 9) : 0;
+  heat = Math.abs(hot - heat) < 0.005 ? hot : lerp(heat, hot, Math.min(1, 0.06 * dt));
   drawBG();
   if (game && !current) {
-    heat = 0;
     const sh = trauma * trauma * L.cell * 0.35; trauma = Math.max(0, trauma - 0.03 * dt);
     ctx.save(); if (sh > 0.3) ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
-    drawBoard(); drawCells(); drawSheen(); drawGhost(); drawBursts(); drawBeams(); drawPattern(); drawStickers();
+    drawComboGlow(); drawBoard(); drawCells(); drawSheen(); drawGhost(); drawBursts(); drawBeams(); drawRings(); drawPattern(); drawStickers();
     ctx.restore();
-    drawTray(); drawParts(); drawDrag(); drawHUD(); drawFlyGems(); drawTexts(); drawTitleCard(); drawNoSpace();
+    drawTray(); drawParts(); drawHUD(); drawComboBadge(); drawDrag(); drawFlyGems(); drawTexts(); drawTitleCard(); drawNoSpace();
     const ft = (now - flashT) / 220;
     if (ft < 1) { ctx.fillStyle = `rgba(255,255,255,${0.22 * (1 - ft)})`; ctx.fillRect(0, 0, W, H); }
   } else if (game && current) {
@@ -1288,7 +1443,8 @@ document.querySelectorAll(".tg").forEach(b => {
 });
 
 // 測試用：headless 測試直接操作（tools/bb-test/）
-window.__bb = { get game() { return game; }, C, L, doPlace, startClassic, startLevel, show, get current() { return current; }, get players() { return players; }, get curIdx() { return curIdx; },
+window.__bb = { get game() { return game; }, C, L, doPlace, trayInfo, goalText, get danger() { return comboDanger(); }, get banners() { return texts.filter(o => o.kind === "mile").map(o => o.str); },
+  startClassic, startLevel, show, get current() { return current; }, get players() { return players; }, get curIdx() { return curIdx; },
   get mus() { return { cur: MUS.cur, want: MUS.want, playing: !!MUS.src, ctx: AU.ctx ? AU.ctx.state : null }; } };
 
 layout();
