@@ -2322,12 +2322,75 @@ const PLACE = { main: { x: 0, z: 0, zoom: 1 }, town: { x: DIST.x + 2.3, z: DIST.
   music: { x: MU.x + 0.3, z: MU.z - 0.3, zoom: 1.45, zoomL: 1.45, land: 0.3 },   // v8 音樂島（島最小：拉近一點；建築在北排、浮標在上面：中心往北挪一點）
   math: { x: MA.x - 0.2, z: MA.z - 0.8, zoom: 1.45, zoomL: 1.45, land: 0.3 } };   // v10 數學島（建築在北排、南邊是草地：中心往北挪；倍數跟音樂島一樣——再大（≥1.5）浮標會自動展開名字，兩棟的名字會蓋到對方）
 const placeZoom = P => { const z = innerWidth > innerHeight && P.zoomL ? P.zoomL : P.zoom; return P.cap > 0 ? Math.min(z, P.cap) : z; };   // cap：那座島的遊戲建築放得進畫面的最大倍數（fit 算；11-01 第二輪）
+const isleOpen = p => p === "main" || p === "math" || (p === "town" ? !!town.open : p === "rainbow" ? !!rb.open : p === "music" ? !!mu.open : false);
+// 鏡頭對準那座島時的偏移量（相機座標；主島＝0）
+function placeOff(p) {
+  if (p === "main") return { x: 0, y: 0 };
+  const P = PLACE[p], b = innerWidth > innerHeight ? P.land || 0 : 0; _v.set(P.x + b, 0.8, P.z + b).applyMatrix4(baseCam.matrixWorldInverse);
+  return { x: _v.x - view.cx, y: _v.y - view.cy + ((view.placeY ?? innerHeight / 2) - innerHeight / 2) / (view.k * placeZoom(P)) };
+}
+// 12-05 阿葉：「移動每個島的時候，看能不能直接移動過去，不用再進入又離開哪個島」→ 拖曳可以一路滑到別座島：
+// 可以拖的範圍＝每座開著的島（±7、±4.5）＋島跟島之間的通道（不會拖到一片空海）；畫面中心比較靠近哪座島，就換成那座島（鏡頭不跳、貓頭鷹不說話、浮標和音樂換過去）。
+// 放開手：換過島＝輕輕滑到那座島的正中間；朝別座島拖了三成以上＝直接滑過去；其他＝回到這座島的範圍裡。拉遠到 0.75 倍以下（五座島都看得到）照舊：點哪座去哪座
+const DRAG_Z = 0.75, HX = 7, HY = 4.5;
+const dragFree = () => user.zoom >= DRAG_Z && !home.edit && Math.abs(town.tgt.x - town.off.x) + Math.abs(town.tgt.y - town.off.y) < 0.05;
+function dragBy(dx, dy) {
+  if (!dragFree()) { panBy(dx, dy); return; }
+  const k = view.k * user.zoom, isles = Object.keys(PLACE).filter(isleOpen).map(p => ({ p, ...placeOff(p) }));
+  const t = Math.max(0, Math.min(1, (1 - user.zoom) / (1 - ZOOM_MIN))), hx = HX - 4 * t, hy = HY - 2 * t;   // 拉遠時範圍縮小（同 clampXY），不會拖到一片空海
+  // 離「島＋通道」多遠（1＝剛好在範圍邊；矩形範圍，島的四個角也拖得到）
+  const at = (x, y) => {
+    let best = null;
+    for (let i = 0; i < isles.length; i++) for (let j = i; j < isles.length; j++) {
+      const a = isles[i], b = isles[j], ux = (b.x - a.x) / hx, uy = (b.y - a.y) / hy, L = ux * ux + uy * uy;
+      const f = L ? Math.max(0, Math.min(1, ((x - a.x) / hx * ux + (y - a.y) / hy * uy) / L)) : 0, qx = a.x + (b.x - a.x) * f, qy = a.y + (b.y - a.y) * f, d = Math.max(Math.abs(x - qx) / hx, Math.abs(y - qy) / hy);
+      if (!best || d < best.d) best = { d, qx, qy };
+    }
+    return best;
+  };
+  const px0 = town.off.x + user.px, py0 = town.off.y + user.py, lim = Math.max(1, at(px0, py0).d);   // 介紹卡把鏡頭帶到範圍外時：從那裡開始拖，不會一下子跳回範圍裡
+  let cx = px0 - dx / k, cy = py0 + dy / k; const n = at(cx, cy);
+  if (n.d > lim) { cx = n.qx + (cx - n.qx) * lim / n.d; cy = n.qy + (cy - n.qy) * lim / n.d; }
+  const far = q => Math.hypot(q.x - cx, q.y - cy), cur = isles.find(q => q.p === town.place), near = isles.reduce((m, q) => (far(q) < far(m) ? q : m), isles[0]);
+  if (cur && near !== cur && far(near) < far(cur) * 0.88) {                // 留一點餘地：在中線上不會來回跳
+    leavePlace(near.p); town.place = near.p; town.off.x = town.tgt.x = near.x; town.off.y = town.tgt.y = near.y; town.zoomTgt = 0; town.dragged = true;
+    const P = PLACE[near.p], t0 = performance.now(), x0 = sun.target.position.x, z0 = sun.target.position.z, x1 = near.p === "main" ? 0 : P.x, z1 = near.p === "main" ? 0 : P.z;   // 太陽（影子範圍）0.5 秒滑過去
+    town.sunFrom = [x1, z1]; town.offFrom = [near.x, near.y]; const my = (town.sunN = (town.sunN | 0) + 1);
+    anims.add({ update(now) { if (my !== town.sunN) return false; const u = Math.min(1, (now - t0) / 500), tx = x0 + (x1 - x0) * u, tz = z0 + (z1 - z0) * u; sun.position.set(-7 + tx, 15, 6 + tz); sun.target.position.set(tx, 0, tz); sun.target.updateMatrixWorld(); shadowDirty = true; return u < 1; } });
+    syncTownTags();
+  }
+  user.px = cx - town.off.x; user.py = cy - town.off.y;
+  const r = clampXY(user.px, user.py); focus.over = Math.abs(r.px - user.px) + Math.abs(r.py - user.py) > 0.01;
+}
+// 放開手（拖曳結束）
+function dragEnd() {
+  if (!dragFree()) { town.dragged = false; return; }
+  if (town.dragged) { town.dragged = false; slideTo(town.place); return; }
+  if (!focus.over) return;
+  const me = placeOff(town.place); let best = null;       // 還在原本的島的範圍外：往哪座島走了多少
+  for (const p of Object.keys(PLACE)) { if (p === town.place || !isleOpen(p)) continue; const q = placeOff(p), dx = q.x - me.x, dy = q.y - me.y, f = (user.px * dx + user.py * dy) / (dx * dx + dy * dy || 1), side = Math.abs(user.px * dy - user.py * dx) / (Math.hypot(dx, dy) || 1); if (f > 0.3 && side < 7 && (!best || f > best.f)) best = { p, f }; }
+  if (best) slideTo(best.p);
+}
+// 不說話、直接滑到那座島的正中間（拖過去放手用；點路牌、地點面板走 goPlace）
+function slideTo(p) {
+  if (p !== town.place) leavePlace(p);
+  town.sunN = (town.sunN | 0) + 1;
+  town.off.x += user.px; town.off.y += user.py; user.px = user.py = 0; focus.over = false;
+  const same = p === town.place; town.place = p; town.zoomTgt = placeZoom(PLACE[p]);
+  if (p === "main") town.tgt.x = town.tgt.y = 0;
+  town.sunFrom = [sun.target.position.x, sun.target.position.z]; town.offFrom = [town.off.x, town.off.y];
+  if (!same) syncTownTags();
+}
+function leavePlace(p) {                               // 離開有動畫的島：動畫再跑 3 秒（鏡頭還在滑）
+  if (town.place === "rainbow" && p !== "rainbow") rb.awake = performance.now() + 3000;
+  if (town.place === "music" && p !== "music") mu.awake = performance.now() + 3000;      // v8
+  if (town.place === "math" && p !== "math") ma.awake = performance.now() + 3000;        // v10
+}
 function goPlace(p) {
   if (!PLACE[p]) p = "main";
   deselect();                                            // 換島＝介紹卡收起來（清單選別座島的遊戲：pickMode 飛過去之後再選）
-  if (town.place === "rainbow" && p !== "rainbow") rb.awake = performance.now() + 3000;   // 離開彩虹島：動畫再跑 3 秒（鏡頭還在滑）
-  if (town.place === "music" && p !== "music") mu.awake = performance.now() + 3000;      // v8 音樂島一樣
-  if (town.place === "math" && p !== "math") ma.awake = performance.now() + 3000;        // v10 數學島一樣
+  town.sunN = (town.sunN | 0) + 1;
+  leavePlace(p);
   town.place = p; town.off.x += user.px; town.off.y += user.py; user.px = user.py = 0; town.zoomTgt = placeZoom(PLACE[p]); syncTownTags();   // 拖過的量併進偏移、一起滑過去（不會跳一下）
   town.sunFrom = [sun.target.position.x, sun.target.position.z]; town.offFrom = [town.off.x, town.off.y];   // 太陽從現在的位置慢慢移到新地點
   if (p === "main") town.tgt.x = town.tgt.y = 0;
@@ -3252,6 +3315,11 @@ function buildSigns() {
   const list = [["main", "rainbow", B.xa + 0.35, SW_C], ["rainbow", "main", B.xb - 0.3, SW_C], ["main", "town", T.cx + SW_C, T.z0 + 0.35], ["town", "main", T.cx + SW_C, T.z1 - 0.4]];
   if (M) list.push(["rainbow", "music", M.x + 0.75, M.z0 + 0.45], ["music", "main", M.x + 0.75, M.z1 - 0.35]);   // v8 音樂島：彩虹島往音樂島的小路橋頭（東邊＝朝鏡頭）、音樂島橋頭
   const A = ma.bridge; if (A) list.push(["main", "math", A.xa - 0.35, SW_C], ["math", "main", ...A.sign]);   // v10 數學島：主島東邊橋頭（南邊人行道）、數學島橋頭（小路南邊）
+  // 12-05 分島上多「直接去別座島」的小牌（只有貼在畫面邊的浮標、沒有木牌）：不用先回主島再過去；主島不加（首頁保持清爽，音樂島走 🧭 或滑過去）
+  for (const at of ["town", "rainbow", "music", "math"]) for (const go of ["main", "town", "rainbow", "music", "math"]) {
+    if (at === go || list.some(l => l[0] === at && l[1] === go)) continue;
+    const [x, z] = isleXZ[go], [ax, az] = isleXZ[at]; SIGNS.push({ at, go, x, y: 0.8, z, dir: Math.sign((x - ax) - (z - az)) || 1, g: null, ico: icons[go], far: true });
+  }
   for (const [at, go, x, z] of list) {
     const y = groundY(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.PI / 4; scene.add(g);   // 正面朝鏡頭（+x+z）
     const [gx, gz] = isleXZ[go], dir = Math.sign((gx - x) - (gz - z)) || 1;   // 那座島在畫面左邊還是右邊（區域 +x＝畫面右）
@@ -3278,13 +3346,13 @@ function makeSignTags() {
   syncSigns();
 }
 function syncSigns() {                                 // 還沒開的島：箭頭換成 🔒
-  for (const s of SIGNS) { if (!s.tag) continue; const lk = (s.go === "town" && !town.open) || (s.go === "rainbow" && !rb.open) || (s.go === "music" && !mu.open); s.tag.classList.toggle("locked", lk); const e = s.tag.querySelector(".sg-lock"), t = lk ? "🔒" : ""; if (e.textContent !== t) e.textContent = t; }
+  for (const s of SIGNS) { if (!s.tag) continue; const lk = (s.go === "town" && !town.open) || (s.go === "rainbow" && !rb.open) || (s.go === "music" && !mu.open); s.tag.classList.toggle("locked", lk); if (s.far) s.tag.classList.toggle("off", lk); const e = s.tag.querySelector(".sg-lock"), t = lk ? "🔒" : ""; if (e.textContent !== t) e.textContent = t; }
 }
 // 浮標位置：投影＋夾在畫面裡（上面介面底以下、畫面底以上）；擠在一起的交給 nudge（跟遊戲浮標一起排）
 function signRects(list, sc) {
   const W = innerWidth, H = innerHeight, M = 8;
   for (const s of SIGNS) {
-    if (s.at !== town.place || !s.tag) continue;
+    if (s.at !== town.place || !s.tag || (s.far && s.tag.classList.contains("off"))) continue;
     if (!s.mini && (tagLive() || !s.tw0)) { s.tw0 = s.tag.offsetWidth; s.th0 = s.tag.offsetHeight; }   // 縮成小牌的時候不量（量到的是小牌）
     const w = s.tw0 * sc, h = s.th0 * sc; if (!w) continue;
     _v.set(s.x, s.y, s.z).project(camera);
@@ -3983,6 +4051,7 @@ function bindInput(cv) {
   cv.addEventListener("pointerdown", e => {
     try { cv.setPointerCapture(e.pointerId); } catch (er) {}
     const p0 = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, multi: ptrs.size > 0 };
+    if (!ptrs.size) town.dragged = false;                // 上一輪兩指變一指收尾沒走到 dragEnd：別留到這一次
     ptrs.set(e.pointerId, p0);
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; a.multi = b.multi = true; if (home.edit) return; pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: user.zoom }; releaseTag(false); deselect(); }   // 雙指縮放＝收起介紹卡（布置花園時不能縮放）
     else { const hit = p0.hit = pick(e.clientX, e.clientY); if (hit && hit.def) preloadCard(hit.def);   // 10-12：按下那一刻就記住點到誰（按住期間取景可能在動，放開再算會偏到隔壁棟）
@@ -3996,11 +4065,12 @@ function bindInput(cv) {
       const [a, b] = [...ptrs.values()];
       zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinch.z0 * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0)));
       panBy(dx / 2, dy / 2);
-    } else if (p.moved >= TAP_MOVE && !home.edit) { panBy(dx, dy); releaseTag(false); deselect(); }   // 超過點擊容許範圍才算拖曳（按住彈出的名字收回、介紹卡收起來）；布置花園時不能拖
+    } else if (p.moved >= TAP_MOVE && !home.edit) { dragBy(dx, dy); releaseTag(false); deselect(); }   // 超過點擊容許範圍才算拖曳（按住彈出的名字收回、介紹卡收起來）；布置花園時不能拖
   });
   const up = e => {
     const p = ptrs.get(e.pointerId); if (!p) return; ptrs.delete(e.pointerId);
     if (ptrs.size < 2) pinch = null;
+    if (!ptrs.size && p.moved >= TAP_MOVE) dragEnd();
     releaseTag(e.type === "pointerup" && !p.multi && p.moved < TAP_MOVE);
     if (e.type === "pointerup" && !p.multi && p.moved < TAP_MOVE && performance.now() - p.t0 < TAP_MS) {
       const hit = p.hit || pick(p.x0, p.y0) || pick(e.clientX, e.clientY);   // 以按下去那一刻點到的為準（小孩常按著不放、或按著滑一下）
@@ -4691,7 +4761,8 @@ if (DEBUG) window.__hub3d = {
     _v.set(x, y, z).add(home.g.position).project(camera); return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight }; },
   tapHome: o => tapHome(o),
   // 10-12 路牌／點遠方的島：每支路牌（在哪座島、指去哪、3D 位置在螢幕上哪裡、浮標框、貼邊沒、鎖著沒）；isleScreen(p)＝那座島中心在螢幕上的位置；proj(x,y,z)＝世界座標→螢幕
-  signs: () => SIGNS.map(s => { _v.set(s.x, s.y - 0.3, s.z).project(camera); const r = s.tag ? s.tag.getBoundingClientRect() : null;
+  camInfo: () => ({ place: town.place, cx: town.off.x + user.px, cy: town.off.y + user.py, k: view.k * user.zoom, zoom: user.zoom, isles: Object.fromEntries(Object.keys(PLACE).filter(isleOpen).map(q => [q, placeOff(q)])) }),   // 12-05 滑島測試用：畫面中心、開著的島的中心（相機座標）
+  signs: all => SIGNS.filter(s => all || !s.far).map(s => { _v.set(s.x, s.y - 0.3, s.z).project(camera); const r = s.tag ? s.tag.getBoundingClientRect() : null;
     return { at: s.at, go: s.go, x: +s.x.toFixed(2), z: +s.z.toFixed(2), sx: Math.round((_v.x + 1) / 2 * innerWidth), sy: Math.round((1 - _v.y) / 2 * innerHeight), shown: !!(r && r.width), rect: r && { x0: r.left, x1: r.right, y0: r.top, y1: r.bottom }, edge: !!s.edge, locked: !!(s.tag && s.tag.classList.contains("locked")) }; }),
   isleScreen(p) { const c = { main: [-2.4, 2.4], town: [DIST.x - 1.5, DIST.z + 1.5], rainbow: [RB.x + 1.6, RB.z + 2.8], music: [MU.x + MU_SPOT[0], MU.z + MU_SPOT[1]], math: [MA.x + MA_SPOT[0], MA.z + MA_SPOT[1]] }[p]; _v.set(c[0], 0, c[1]).project(camera); return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight }; },   // 地面上空曠的一點（不是建築）
   proj(x, y, z) { _v.set(x, y, z).project(camera); return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight }; },

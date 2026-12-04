@@ -1180,6 +1180,7 @@ body.pick-on #menu > .menu-bottom { opacity: 0; visibility: hidden; transition: 
 .hub-sign.left .sg-arr { order: -1; transform: scaleX(-1); }   /* 那座島在畫面左邊：箭頭放前面、朝左 */
 .hub-sign .sg-lock { order: 10; font-size: 2.8vmin; line-height: 1; } .hub-sign .sg-lock:empty { display: none; }
 .hub-sign.locked .sg-arr { display: none; }
+.hub-sign.off { display: none; }   /* 12-05 直達別座島的小牌：那座島還沒開就不出現 */
 .hub-sign:active { filter: brightness(1.1); }
 .hub-tags.far .hub-sign { --fs: 0.78; }
 .hub-tags.in-town .hub-sign[data-at=main], .hub-tags:not(.at-town) .hub-sign[data-at=town], .hub-tags:not(.at-rainbow) .hub-sign[data-at=rainbow], .hub-tags:not(.at-music) .hub-sign[data-at=music], .hub-tags:not(.at-math) .hub-sign[data-at=math] { display: none; }   /* 只顯示人在的那座島的路牌（v8 加音樂島、v10 數學島） */

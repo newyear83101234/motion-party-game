@@ -80,7 +80,7 @@
 
   const bar = document.getElementById("lab");
   const btn = (t, f) => { const b = document.createElement("button"); b.textContent = t; b.onclick = f; bar.appendChild(b); return b; };
-  btn("重來", () => { document.getElementById("labResult").classList.add("hidden"); game.start({ intro: Q.get("intro") === "1" }); });
+  btn("重來", () => { document.getElementById("labResult").classList.add("hidden"); game.start({ intro: Q.get("intro") === "1", lv: +Q.get("lv") || 1 }); });
   btn("教學", () => game.start({ intro: true }));
   for (const n of [1, 5, 9, 15, 21, 28, 30]) btn(`第${n}題`, () => window.__zyRun.setGate(n - 1));
   btn("⏸", () => setPaused(!paused));
@@ -89,7 +89,7 @@
   document.getElementById("homeBtn").onclick = () => setPaused(!paused);
   document.getElementById("labResult").onclick = () => document.getElementById("labResult").classList.add("hidden");
   addEventListener("resize", () => game.relayout());
-  await game.start({ intro: Q.get("intro") === "1" });
+  await game.start({ intro: Q.get("intro") === "1", lv: +Q.get("lv") || 1 });
   if (Q.has("gate")) { await new Promise(r => { const t = () => (window.__zyRun.state() && window.__zyRun.state().phase === "run" ? r() : setTimeout(t, 50)); t(); }); window.__zyRun.setGate(+Q.get("gate") - 1); }
   if (Q.has("auto")) { const th = (Q.get("think") || "1.2,2.6").split(",").map(Number); window.__zyRun.auto(+Q.get("auto"), th); }
   window.__lab.ready = true;

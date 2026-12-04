@@ -56,6 +56,15 @@ async function runV2(b) {
   await p.evaluate(() => document.getElementById("confirmYes")?.click()); await sleep(1200);
   const c1 = await st(p, m); await sleep(800); const c2 = await st(p, m);
   ok("run：回小島後引擎停了", !c1 || !c2 || c1.clock === c2.clock, JSON.stringify([c1 && c1.clock, c2 && c2.clock]));
+  // 12-05 第 5 關（大魔王）：從主程式真的開、跑完、最高分記在第 5 關、第 1 關的不動
+  const b1 = (await sv(p)).run.bs[0];
+  await enterMode(p, m, { lv: 5 }); await until(p, m, AD.run.live, 30000);
+  const s5 = await st(p, m); ok("run：選第 5 關＝魔王關、三道門", s5.lv === 5 && !!s5.boss, JSON.stringify({ lv: s5.lv, boss: s5.boss }));
+  await p.evaluate(() => { window.__zyRun.setGate(22); window.__zyRun.auto(1, [0.2, 0.3]); });
+  await p.waitForFunction(() => !document.getElementById("result").classList.contains("hidden"), null, { timeout: 180000 }).catch(() => {}); await sleep(3000);
+  const z5 = (await sv(p)).run;
+  ok("run：第 5 關跑完、最高分記在第 5 關、第 1 關不動", z5.bs[4] >= 1 && z5.bs[0] === b1 && z5.plays >= 2, JSON.stringify(z5));
+  await p.screenshot({ path: path.join(OUT, "run-lv5-result.png") });
   const bad = errs.filter(e => !/favicon/.test(e));
   ok("run：沒有主控台錯誤", bad.length === 0, bad.slice(0, 3).join(" | "));
   await ctx.close();

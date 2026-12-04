@@ -1,7 +1,7 @@
 /* ===================== 注音小島：🏃 跑跑大冒險 v2（js/zhuyin-run.js 自己在 #runRoot 裡建畫面）=====================
    class 一律 run- 開頭（不跟主程式撞名）。左上角留給主程式的 🏠🎵（約 31vmin × 15vmin）。
    版面：右上＝「第 N／30 題」進度條（終點旗在最右邊）＋金幣＋換風景的小提示；上方中間＝這一題的大圖（門出現時才有）；
-   下方＝兩張注音卡（對齊左右跑道）。直向畫面：大圖移到 🏠 那一排的下面。 */
+   下方＝兩張注音卡（放左右下角，第 4 關起中間多一張；寬高由 js/zhuyin-run.js layoutCards 算）。直向畫面：大圖移到 🏠 那一排的下面。 */
 #run { background: #8fd6ff; }
 #runRoot { position: absolute; inset: 0; }
 .run-root { position: absolute; inset: 0; overflow: hidden; }
@@ -46,11 +46,14 @@
 @keyframes runPicIn { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
 @media (orientation: portrait) { .run-piccard { top: 16vmin; } }
 
-/* 下方的注音卡（大小固定、對齊左右跑道；點卡＝夥伴換到那條跑道） */
+/* 下方的注音卡（左右下角；--cw／--ch 由程式算；點卡＝夥伴換到那條跑道） */
 .run-cards { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
-.run-card { position: absolute; bottom: 2.4vmin; width: clamp(150px, 23vmin, 230px); height: clamp(124px, 19vmin, 190px); border-radius: 3.4vmin; background: #fffdf6;
+.run-card { position: absolute; bottom: max(2.4vmin, env(safe-area-inset-bottom)); width: var(--cw, 180px); height: var(--ch, 150px); border-radius: 3.4vmin; background: #fffdf6;
   border: 1.1vmin solid var(--c); box-shadow: 0 1.1vmin 0 rgba(34,48,90,.22), 0 1.6vmin 2.6vmin rgba(20,40,80,.28); padding: 0; pointer-events: auto;
   display: flex; align-items: center; justify-content: center; transition: transform .22s cubic-bezier(.3,1.5,.5,1), opacity .2s, box-shadow .2s; }
+.run-card[data-lane="0"] { transform-origin: 0 100%; left: max(2vmin, env(safe-area-inset-left)); }
+.run-card[data-lane="1"] { left: calc(50% - var(--cw, 180px) / 2); }
+.run-card[data-lane="2"] { transform-origin: 100% 100%; right: max(2vmin, env(safe-area-inset-right)); }
 .run-card.run-off { opacity: 0; transform: translateY(130%); pointer-events: none; }
 .run-card.run-in { animation: runCardIn .35s cubic-bezier(.3,1.5,.5,1) backwards; }
 .run-card.run-here { transform: translateY(-2.2vmin) scale(1.06); box-shadow: 0 1.2vmin 0 var(--c), 0 0 0 1vmin rgba(255,255,255,.85), 0 2vmin 3.4vmin rgba(20,40,80,.35); }
@@ -60,18 +63,18 @@
 .run-card-in { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 @keyframes runCardIn { from { transform: translateY(120%); } to { transform: translateY(0); } }
 @keyframes runGood { 0% { transform: scale(1); } 35% { transform: translateY(-3vmin) scale(1.14); } 100% { transform: translateY(-1vmin) scale(1.06); } }
-/* 卡上的注音（直排；聲調放大 1.5 倍、上色；跟門上的招牌同一個形狀） */
+/* 卡上的注音（直排；聲調跟注音同色；跟門上的招牌同一個形狀） */
 .run-zy { display: inline-flex; align-items: center; gap: 0.2em; line-height: 1; color: #22305a; }
 .run-syl { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0.04em 0.08em; }
-.run-syl.run-has { padding-right: 0.84em; }
-.run-syl.run-has5 { padding-top: 0.48em; }
+.run-syl.run-has { padding-right: 0.56em; padding-left: 0; }
+.run-syl.run-has5 { padding-top: 0.45em; }
 .run-syl b { display: block; font-weight: 900; font-size: 1em; line-height: 0.92; }
-.run-tone { position: absolute; display: block; right: 0.04em; top: calc(0.06em + (var(--n) - 1) * 0.92em); width: 0.75em; height: 0.75em; transform: translateY(-50%);
-  background-color: #f0563a; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+.run-tone { position: absolute; display: block; right: 0.04em; top: calc(0.14em + (var(--n) - 1) * 0.92em); width: 0.52em; height: 0.52em; transform: translateY(-50%);
+  background-color: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
 .run-k2 { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.4 8.6 7.6 1.4' stroke='%23000' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.4 8.6 7.6 1.4' stroke='%23000' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); }
 .run-k3 { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.6 2.2 5 8 8.4 2.2' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.6 2.2 5 8 8.4 2.2' stroke='%23000' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E"); }
 .run-k4 { -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.4 1.4 7.6 8.6' stroke='%23000' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.4 1.4 7.6 8.6' stroke='%23000' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); }
-.run-k5 { right: auto; left: 50%; top: 0.08em; width: 0.4em; height: 0.4em; transform: translateX(-50%);
+.run-k5 { right: auto; left: 50%; top: 0.08em; width: 0.36em; height: 0.36em; transform: translateX(-50%);
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='3.6' fill='%23000'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ccircle cx='5' cy='5' r='3.6' fill='%23000'/%3E%3C/svg%3E"); }
 
 /* 大字：預備出發、終點的「答對 N 題！」 */
@@ -82,7 +85,7 @@
 .run-count.run-go { color: #ffd84d; }
 .run-big { display: flex; flex-direction: column; align-items: center; gap: 1.4vmin; top: 36%; }
 .run-big-t { font-size: 13vmin; text-shadow: 0 0.7vmin 0 #22305a; }
-.run-big-s { font-size: 6vmin; color: #ffd84d; }
+.run-big-s { font-size: 7vmin; color: #ffe36e; text-shadow: 0 0.5vmin 0 #22305a; }
 .run-big-s:empty { display: none; }
 @keyframes runPop { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 60% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(1); } }
 
@@ -90,7 +93,22 @@
 .run-finger { position: absolute; z-index: 8; left: 50%; bottom: 6vmin; font-size: 12vmin; pointer-events: none; filter: drop-shadow(0 0.6vmin 1vmin rgba(0,0,0,.3)); }
 .run-finger.run-off { display: none; }
 .run-finger.run-tapcards { animation: runTapCards 2.4s ease-in-out infinite; }
-@keyframes runTapCards { 0%, 100% { transform: translate(-260%, 0) scale(1); } 20% { transform: translate(-260%, 2vmin) scale(.9); } 50% { transform: translate(150%, 0) scale(1); } 70% { transform: translate(150%, 2vmin) scale(.9); } }
+@keyframes runTapCards { 0%, 100% { left: var(--fx, 20%); transform: translate(-50%, 0) scale(1); } 20% { left: var(--fx, 20%); transform: translate(-50%, 2vmin) scale(.9); } 50% { left: calc(100% - var(--fx, 20%)); transform: translate(-50%, 0) scale(1); } 70% { left: calc(100% - var(--fx, 20%)); transform: translate(-50%, 2vmin) scale(.9); } }
+
+/* 12-05 木頭、水坑快到了：下方中間的「跳！」（這時點哪裡都算跳）；第一次＝跳得更明顯 */
+.run-jump { position: absolute; z-index: 8; left: 50%; bottom: max(3vmin, env(safe-area-inset-bottom)); min-width: 30vmin; height: 19vmin; padding: 0 4vmin; border-radius: 10vmin; display: flex; align-items: center; justify-content: center; gap: 1.6vmin;
+  background: linear-gradient(#ffe36e, #ffb52e); border: 1.2vmin solid #fff; box-shadow: 0 1.1vmin 0 #d98a12, 0 2vmin 3.4vmin rgba(20,40,80,.35); color: #22305a; font-weight: 900; font-size: 9.5vmin; line-height: 1; white-space: nowrap; pointer-events: none; transform: translateX(-50%); }
+.run-jump b { font-size: 9vmin; }
+.run-jump.run-off { display: none; }
+.run-jump.run-in { animation: runJump .42s ease-in-out infinite alternate; }
+.run-jump.run-teach::after { content: "👆"; position: absolute; right: -9vmin; bottom: -3vmin; font-size: 13vmin; filter: drop-shadow(0 0.6vmin 1vmin rgba(0,0,0,.3)); }
+@keyframes runJump { from { transform: translateX(-50%) translateY(0) scale(1); } to { transform: translateX(-50%) translateY(-1.6vmin) scale(1.07); } }
+/* 大魔王的血條（右上、金幣上面） */
+.run-hide { display: none !important; }
+.run-hp { width: 22vmin; height: 2.8vmin; border-radius: 1.4vmin; background: #e4ebf5; overflow: hidden; }
+.run-hp i { display: block; width: 100%; height: 100%; border-radius: 1.4vmin; background: linear-gradient(90deg, #ff5d6c, #b06bff); transition: width .35s ease-out; }
+.run-boss.run-hurt { animation: runHurt .4s ease-out; }
+@keyframes runHurt { 25% { transform: translateX(-1.2vmin) rotate(-2deg); } 60% { transform: translateX(1vmin) rotate(2deg); } }
 
 /* 特效：換風景的淡淡白光、答對衝刺的風線、慢動作讀題時四周暗一點 */
 .run-flash { position: absolute; inset: 0; z-index: 6; background: #fff; opacity: 0; pointer-events: none; }

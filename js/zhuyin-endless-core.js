@@ -33,6 +33,7 @@ const splitSyl = s => { const t = TONES.indexOf(s[s.length - 1]); return t > 0 ?
 const joinSyl = ({ sym, tone }) => sym + TONES[tone];
 const initOf = sym => (INITIALS.includes(sym[0]) ? sym[0] : "");
 const ONE = WORDS.filter(w => !w.z.includes(" ") && !w.z.includes("˙"));                       // 一個字（36 個左右）
+const THREE = WORDS.filter(w => w.z.split(" ").length === 3 && !w.z.includes("˙"));             // 三個字、沒有輕聲（跑跑第 3 級起）
 const TWO = WORDS.filter(w => w.z.split(" ").length === 2 && !w.z.includes("˙"));               // 兩個字、沒有輕聲
 
 // 把一個音節換掉一個地方（聲母／韻母），盡量換成長得像的；換不出來回傳 null
@@ -128,13 +129,18 @@ export function createAsker({ rnd = Math.random, opts = () => 3 } = {}) {
 //   第 3 級（到 74%）一個字、錯的選項只差聲調
 //   第 4 級（最後）  兩個字的詞（動作多在這裡：跑步、游泳、睡覺、唱歌、跳舞）、錯的選項只差一個地方
 // 連錯 2 題 → 接下來 3 題降一級（不會低於第 1 級）。q 的格式跟 createAsker 一樣（answer／options／pic／word／say＝國字）。
-export const PIC_LEVEL_NAME = ["", "差很多", "像的注音", "聲調", "兩個字"];
+export const PIC_LEVEL_NAME = ["", "差很多", "像的注音", "聲調", "兩個字", "三個字"];
 // 跑跑用的 30 張圖（阿葉 11-01「顯示的大圖也用 GPT 生成，預設圖示都太醜了」）：國字 → IMAGE/zhuyin/pic/<檔名>.webp（ChatGPT 洋紅底整張生、tools/draw-art/cut_sheet.py 切）
 // 22 個一個字（第 1–3 級）＋8 個兩個字（第 4 級）＝一局 30 道門剛好每張各出一次；圖還沒好或載不到＝模組退回表情符號
 export const PIC_DIR = "IMAGE/zhuyin/pic/";
 export const PIC_WORDS = { 貓: "cat", 狗: "dog", 魚: "fish", 鳥: "bird", 牛: "cow", 豬: "pig", 蛋: "egg", 麵: "noodles", 碗: "bowl", 船: "boat", 球: "ball", 書: "book",
   床: "bed", 門: "door", 手: "hand", 花: "flower", 樹: "tree", 雨: "rain", 火: "fire", 山: "mountain", 笑: "laugh", 哭: "cry",
-  跑步: "run", 游泳: "swim", 睡覺: "sleep", 唱歌: "sing", 跳舞: "dance", 蘋果: "apple", 雨傘: "umbrella", 飛機: "airplane" };
+  跑步: "run", 游泳: "swim", 睡覺: "sleep", 唱歌: "sing", 跳舞: "dance", 蘋果: "apple", 雨傘: "umbrella", 飛機: "airplane",
+  // 12-05 加 48 張（阿葉「豐富玩法」：原本剛好 30 張，每局都一樣、玩久會背起來）→ 現在每局從 78 張裡抽
+  馬: "horse", 羊: "sheep", 雞: "rooster", 鴨: "duck", 熊: "bear", 蛇: "snake", 老虎: "tiger", 大象: "elephant", 青蛙: "frog", 蝴蝶: "butterfly", 蜜蜂: "bee", 企鵝: "penguin",
+  烏龜: "turtle", 恐龍: "dino", 熊貓: "panda", 斑馬: "zebra", 螃蟹: "crab", 章魚: "octopus", 蝸牛: "snail", 長頸鹿: "giraffe", 太陽: "sun", 月亮: "moon", 彩虹: "rainbow", 蘑菇: "mushroom",
+  香蕉: "banana", 西瓜: "watermelon", 草莓: "strawberry", 葡萄: "grapes", 蛋糕: "cake", 麵包: "bread", 牛奶: "milk", 漢堡: "burger", 披薩: "pizza", 冰淇淋: "icecream", 甜甜圈: "donut", 茶: "tea",
+  火車: "train", 公車: "bus", 消防車: "firetruck", 腳踏車: "bicycle", 火箭: "rocket", 機器人: "robot", 氣球: "balloon", 禮物: "gift", 時鐘: "clock", 剪刀: "scissors", 鉛筆: "pencil", 風箏: "kite" };
 // 阿葉自己加的題目（11-01「題目我想自己增加幾個，你穿插在其中」；放公開網站是阿葉選的；原本還有一個地名，阿葉後來說拿掉）：不在貼紙詞庫裡（不給貼紙），每局一定出、穿插在 CUSTOM_AT 這幾題（0 起算）
 // 圖不畫真人長相、不畫商標：周杰倫＝戴墨鏡彈琴的卡通歌手、清心福全＝一杯珍珠飲料
 export const PIC_CUSTOM = [
@@ -142,17 +148,20 @@ export const PIC_CUSTOM = [
   { h: "清心福全", z: "ㄑㄧㄥ ㄒㄧㄣ ㄈㄨˊ ㄑㄩㄢˊ", e: "🧋", img: "bubbletea" },
   { h: "鯨魚家", z: "ㄐㄧㄥ ㄩˊ ㄐㄧㄚ", e: "🐳", img: "whalehome" },
 ];
+// 12-05 跑跑五個關卡（lv 1–5）：題目多快變難（各級題目從整局的幾成開始；第 5 級題目＝三個字）。第 1 關＝原本的
+const PIC_CUTS = [null, [0.27, 0.54, 0.74, 9], [0.2, 0.47, 0.67, 9], [0.1, 0.36, 0.6, 0.86], [0.1, 0.33, 0.55, 0.83], [0.05, 0.27, 0.5, 0.77]];
 const CUSTOM_AT = [6, 15, 24];                        // 第 7、16、25 題
-export function createPicAsker({ rnd = Math.random, pics = PIC_WORDS, custom = PIC_CUSTOM } = {}) {
+// lv：第幾關（PIC_CUTS）；nOpt(i)：第 i 題幾個選項（2 或 3）
+export function createPicAsker({ rnd = Math.random, pics = PIC_WORDS, custom = PIC_CUSTOM, lv: stage = 1, nOpt = () => 2 } = {}) {
   const st = { recent: [], ngRun: 0, easy: 0, asked: 0, right: 0, level: 1 };
   const pick = a => a[Math.floor(rnd() * a.length)];
   const fresh = list => { const ok = list.filter(w => !st.recent.includes(w.h)); return ok.length ? ok : list; };
   // 一局裡每張圖先各出一次（不重複），用完才重抽
   const inSet = w => !pics || Object.prototype.hasOwnProperty.call(pics, w.h);
-  const POOL1 = ONE.filter(w => w.e && inSet(w)), POOL2 = TWO.filter(w => w.e && inSet(w));
-  const left = { 1: [...POOL1], 2: [...POOL2] };
-  const draw = two => { const k = two ? 2 : 1, src = left[k].length ? left[k] : fresh(two ? POOL2 : POOL1), w = pick(src); left[k] = left[k].filter(x => x !== w); return w; };
-  const levelOf = (i, n) => { const p = n > 1 ? i / (n - 1) : 0; return p < 0.27 ? 1 : p < 0.54 ? 2 : p < 0.74 ? 3 : 4; };
+  const POOL1 = ONE.filter(w => w.e && inSet(w)), POOL2 = TWO.filter(w => w.e && inSet(w)), POOL3 = THREE.filter(w => w.e && inSet(w)), POOLS = { 1: POOL1, 2: POOL2, 3: POOL3 };
+  const left = { 1: [...POOL1], 2: [...POOL2], 3: [...POOL3] };
+  const draw = k => { if (!POOLS[k].length) k = 2; const src = left[k].length ? left[k] : fresh(POOLS[k]), w = pick(src); left[k] = left[k].filter(x => x !== w); return w; };
+  const levelOf = (i, n) => { const p = n > 1 ? i / (n - 1) : 0; const c = PIC_CUTS[stage] || PIC_CUTS[1]; let l = 1; for (const x of c) if (p >= x) l++; return l; };
   function wrongFor(lv, w) {
     const a = w.z;
     if (lv === 1) {                                     // 別的字：聲母、韻母都不一樣
@@ -174,28 +183,31 @@ export function createPicAsker({ rnd = Math.random, pics = PIC_WORDS, custom = P
   return {
     // 第 i 題（0 起算）／共 n 題
     next(i, n) {
-      const lv = Math.max(1, levelOf(i, n) - (st.easy > 0 ? 1 : 0)); if (st.easy > 0) st.easy--;
+      const lv = Math.max(1, levelOf(i, n) - (st.easy > 0 ? (nOpt(i) > 2 ? 2 : 1) : 0)); if (st.easy > 0) st.easy--;
       let q = null;
       const ci = custom && n >= 20 ? CUSTOM_AT.indexOf(i) : -1;   // 自訂題（局太短就不出）
       if (ci >= 0 && custom[ci]) {
         const w = custom[ci], syls = w.z.split(" ");
-        for (let k = 0; k < 16 && !q; k++) {              // 錯的選項：第 1 級改兩個字的聲母（差很多）、第 2 級改一個地方、第 3 級改一個聲調、第 4 級三選一
+        const bads = [], want = Math.max(2, nOpt(i)) - 1;
+        for (let k = 0; k < 40 && bads.length < want; k++) {              // 錯的選項：第 1 級改兩個字的聲母（差很多）、第 2 級改一個地方、第 3 級改一個聲調、第 4 級三選一
           const s = [...syls], idx = shuffle(syls.map((_, j) => j), rnd);
           const nChange = lv === 1 ? Math.min(2, syls.length) : 1;
           for (let c = 0; c < nChange; c++) {
-            const j = idx[c], how = lv === 3 ? "tone" : lv === 4 ? pick(["tone", "ini", "fin"]) : lv === 1 ? "ini" : pick(["ini", "fin"]);
+            const j = idx[c], how = lv === 3 ? "tone" : lv >= 4 ? pick(["tone", "ini", "fin"]) : lv === 1 ? "ini" : pick(["ini", "fin"]);
             if (how === "tone") { const { sym, tone } = splitSyl(s[j]); s[j] = joinSyl({ sym, tone: pick([0, 1, 2, 3].filter(t => t !== tone)) }); }
             else { const m = mutate(s[j], rnd, how); if (m) s[j] = m; }
           }
           const bad = s.join(" ");
-          if (bad !== w.z) q = { kind: "pic", tier: lv, answer: w.z, options: shuffle([w.z, bad], rnd), say: w.h, alt: w.h, pic: w.e, word: null, id: w.h, custom: true,
-            img: w.img ? PIC_DIR + w.img + ".webp" : null };
+          if (bad !== w.z && !bads.includes(bad)) bads.push(bad);
         }
+        if (bads.length) q = { kind: "pic", tier: lv, answer: w.z, options: shuffle([w.z, ...bads], rnd), say: w.h, alt: w.h, pic: w.e, word: null, id: w.h, custom: true,
+          img: w.img ? PIC_DIR + w.img + ".webp" : null };
         if (q) { st.level = q.tier; st.asked++; return q; }
       }
       for (let k = 0; k < 8 && !q; k++) {
-        const w = draw(lv === 4), bad = wrongFor(lv, w);
-        if (bad && bad !== w.z) q = { kind: "pic", tier: lv, answer: w.z, options: shuffle([w.z, bad], rnd), say: w.h, alt: w.h, pic: w.e, word: w, id: w.h,
+        const w = draw(lv <= 3 ? 1 : lv === 4 ? 2 : 3), bads = [], want = Math.max(2, nOpt(i)) - 1;
+        for (let t = 0; t < 40 && bads.length < want; t++) { const b = wrongFor(lv, w); if (b && b !== w.z && !bads.includes(b)) bads.push(b); }
+        if (bads.length === want) q = { kind: "pic", tier: lv, answer: w.z, options: shuffle([w.z, ...bads], rnd), say: w.h, alt: w.h, pic: w.e, word: w, id: w.h,
           img: pics && pics[w.h] ? PIC_DIR + pics[w.h] + ".webp" : null };
       }
       if (!q) {                                           // 保底（目前詞庫不會走到）：8 次都湊不出錯的選項 → 第一個字＋換聲調，遊戲才不會卡住

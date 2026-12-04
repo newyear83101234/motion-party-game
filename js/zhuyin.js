@@ -3,7 +3,7 @@
 // 八個模式：釣魚 / 點餐 / 積木 / 尋寶 / 翻牌 / 聲調氣球 / 打地鼠 / 跳跳蛙（後兩個 2026-10-10 加）。長期動力：貼紙圖鑑（每個詞一張貼紙）＋星星罐孵蛋（解鎖朋友）。
 // 設計依據：櫻木花道（遊戲設計）＋寧次（UI/UX）2026-09-09 審查報告；規格見 memory project-zhuyin-game.md
 import { WORDS, PHRASES, CATS, FRIENDS } from "./zhuyin-words.js";
-import { startAnnotate, missing as zMissing } from "./zhuyin-ann.js?v=20";
+import { startAnnotate, missing as zMissing } from "./zhuyin-ann.js?v=21";
 import { voiceUnlock, voiceSay, voiceStop, voiceSpeaking, voicePreload, voiceCtx, voiceBind, voiceHas } from "./zhuyin-voice.js?v=8";
 import A from "./zhuyin-audio.js?v=6";               // 音訊引擎：一個 AudioContext、music／sfx／voice／ambience 四條 bus（docs/zhuyin-v5-plan.md §5）
 import * as RW from "./zhuyin-rewards.js?v=3";   // 獎勵系統（扭蛋機）純邏輯
@@ -72,11 +72,12 @@ const TOPS_STARS = 5, TOPS_BANK = 999;                 // 注音戰鬥陀螺：�
 // 陀螺詞句＝剛好 5 個國字（範圍 U+3400–U+9FFF，跟 js/zhuyin-ann.js 一樣）；用字碼組出來：原始碼裡不放範圍兩端的怪字（不然 tools/build_zhuyin_ui.py 會把它們當畫面文字收進字典）
 const HAN5 = new RegExp("^[" + String.fromCharCode(0x3400) + "-" + String.fromCharCode(0x9fff) + "]{5}$");
 const DELIVER_TASKS = 12;                              // 彩虹配送站關數（10-13 由 8 加到 12：9–12 是進階關）＝js/zhuyin-deliver.js TASKS.length（模組載入前就要用：存檔、選關、備份碼；模組載入時會核對）
+const RUN_LV = ["", "看圖片，跑進對的注音門，越跑越快", "有木頭和水坑，要跳過去！", "坐火箭飛上天，撿金幣！", "變成三道門，選對的那一道！", "大魔王來了，答對就丟星星打牠！"];   // 12-05 跑跑五個關卡：介紹卡選到哪一關就顯示哪一句（內容在 js/zhuyin-run.js STAGES）
 const PRAISE = ["好棒！", "哇！", "就是它！", "太厲害了！", "你好會拼喔！"];
 const EGG_STARS = 10;                               // 星星罐滿幾顆孵一顆蛋
 // v6 難度等級（docs/zhuyin-v6-plan.md §1、§2）：主程式 7 個遊戲＋翻牌各有 Lv1–Lv5（Lv1＝原本的玩法）；存檔 zy{n}_lv。
 // 這兩個常數 loadSlot 開頁就會用到（cleanLv），所以放最上面；旋鈕表 LVP 在「出題」段
-const LV_MODES = ["fish", "order", "build", "hunt", "match", "tone", "whack", "frog", "catch", "fruit", "hop"], LV_MAX = 5, lvMaxOf = m => (m === "fruit" || m === "hop" ? 10 : LV_MAX);   // 11-14 v11：數學島兩款 10 級（6～10＝一年級），其他仍 5 級；11-01 v8 音符接接樂也用這套五級徽章（星星由模組算：錯接 ≤1 3 星、≤3 2 星）；11-10 數學島兩款也是（第一次就答對 ≥9 題 3 星）
+const LV_MODES = ["fish", "order", "build", "hunt", "match", "tone", "whack", "frog", "catch", "fruit", "hop", "run"], LV_MAX = 5, lvMaxOf = m => (m === "fruit" || m === "hop" ? 10 : LV_MAX);   // 11-14 v11：數學島兩款 10 級（6～10＝一年級），其他仍 5 級；11-01 v8 音符接接樂也用這套五級徽章（星星由模組算：錯接 ≤1 3 星、≤3 2 星）；11-10 數學島兩款也是（第一次就答對 ≥9 題 3 星）
 const TOWER_MODES = ["fish", "order", "build", "hunt", "tone", "whack", "frog"];   // 爬塔（playFloor，§2.4）能用的短題遊戲
 
 // ---------- 注音解析與繪製 ----------
@@ -489,6 +490,7 @@ function cleanEndless(d) {
     const r = { best: n(o.best, 9999999), zone: n(o.zone, 99), reach: n(o.reach, 99), plays: n(o.plays, 99999), at: n(o.at, 99), go: +o.go ? 1 : 0, done: +o.done ? 1 : 0 };
     r.reach = Math.max(r.reach, r.zone); r.at = Math.min(r.at, r.done ? 8 : r.reach, 8); if (r.at >= 8 && !r.done) r.at = 7; return r; };   // 第 1 圈跑完（done）時 reach 停在 7（彩虹橋），at＝8＝第 2 圈
   const out = { run: one(d && d.run), grow: one(d && d.grow) };
+  { const b = d && d.run && Array.isArray(d.run.bs) ? d.run.bs : [], r = out.run; r.bs = [0, 1, 2, 3, 4].map(i => { const v = Math.floor(+b[i]) || 0; return v > 0 && v <= 30 ? v : 0; }); if (!r.bs[0] && !b.length && r.best <= 30) r.bs[0] = r.best; }   // 12-05 跑跑每一關各自的最高答對題數（舊存檔的 best＝第 1 關）
   if (out.run.best > 30) out.run.best = 0;            // 跑跑 v1 存的是「跑了幾公尺」；v2 存答對題數（0–30）→ 舊紀錄作廢，不然介紹卡會寫「最多答對 312／30 題」（里維 11-01）
   return out;
 }
@@ -841,7 +843,7 @@ function hasWebGL() {                                 // Three.js r163 起只支
   try { const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false; const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); return true; } catch (e) { return false; }
 }
 function importHub() {
-  const url = "./zhuyin-hub3d.js?v=22";
+  const url = "./zhuyin-hub3d.js?v=23";
   if (window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("importmap")) return import(url);
   return new Promise((ok, no) => {                    // 舊 iPad（iOS 16.3 以前）不支援 importmap → 補 es-module-shims 再載
     const s = document.createElement("script"); s.src = "IMAGE/zy3d/vendor/es-module-shims/es-module-shims.js";
@@ -1039,6 +1041,8 @@ function pickLevels(m, lockedM, pg) {
   row.innerHTML = ""; const on = (LV_MODES.includes(m) || !!det) && !lockedM; row.classList.toggle("hidden", !on); $("pick").classList.toggle("has-lv", on); if (!on) return;
   const r = det ? save.detective.lv : lvRec(m), keep = det ? persist : lvSave;
   if (pg === undefined && r.cur !== r.max) { r.cur = r.max; keep(); }
+  const runCard = k => { if (m === "run") { $("pkDesc").textContent = RUN_LV[k]; $("pkMeta").replaceChildren(endlessMeta("run", k)); } };   // 選哪一關：說明和最高分跟著換
+  runCard(r.cur);
   let swEnd = null;
   const top = det ? LV_MAX : lvMaxOf(m), from = top > LV_MAX && (pg === undefined ? r.cur > LV_MAX : pg) ? LV_MAX + 1 : 1;   // 10 級的遊戲分兩頁（1～5、6～10），卡片才不會變寬變高
   if (top > LV_MAX) {
@@ -1054,7 +1058,7 @@ function pickLevels(m, lockedM, pg) {
     b.onclick = e => {
       e.stopPropagation();
       if (!open) { play("select"); b.classList.remove("shake"); void b.offsetWidth; b.classList.add("shake"); return; }
-      play("tap"); r.cur = k; keep(); for (const x of row.children) x.classList.toggle("on", +x.dataset.lv === k);
+      play("tap"); r.cur = k; keep(); runCard(k); for (const x of row.children) x.classList.toggle("on", +x.dataset.lv === k);
     };
     row.appendChild(b);
   }
@@ -1398,6 +1402,7 @@ const LV_NEW = {
   frog:  { 2: "每排都有三片荷葉！", 3: "小心順序陷阱！還有金星沙漏！", 4: "四片荷葉，三個字的詞！", 5: "荷葉最多，要跳得更快！" },
   fruit: { 2: "水果會變多喔！", 3: "小猴子來拿水果了！", 4: "有加也有減喔！", 5: "籃子會蓋起來，要記住有幾顆喔！", 6: "水果會變多喔！", 7: "放滿一盒，再放下一盒！", 8: "小猴子來拿水果了！", 9: "有加也有減喔！", 10: "一箱有十顆水果！" },   // 11-10 數學島（docs/zhuyin-math-plan.md §2、§3）
   hop: { 2: "青蛙可以跳更遠了！", 3: "青蛙要往回跳囉！", 4: "往前跳、往回跳都有喔！", 5: "這次要算青蛙要跳幾下！", 6: "荷葉的數字變大了！", 7: "青蛙要往回跳囉！", 8: "往前跳、往回跳都有喔！", 9: "這次要算青蛙要跳幾下！", 10: "青蛙一次跳好幾格！" },   // 11-14 6～10 級＝一年級（docs/zhuyin-math-plan.md §7）；阿葉：不要再加配音 → 沒錄過的句子只顯示不念
+  run: { 2: RUN_LV[2], 3: RUN_LV[3], 4: RUN_LV[4], 5: RUN_LV[5] },   // 12-05 跑跑：沒有錄音的只顯示不念（老闆：語音從簡）
   catch: { 2: "接結尾一樣的音符！", 3: "音符會飄來飄去！還有金星沙漏！", 4: "聽聲音，接跟它押韻的音符！", 5: "接到一半會換目標喔！" },   // 11-01 v8 音符接接樂（docs/zhuyin-v8-plan.md §5.2）
 };
 const HG_TIP = "沙子蓋滿以前答對，就是金星喔！";      // 第一次開到第 3 級（有沙漏的遊戲）多說一句
@@ -2476,7 +2481,7 @@ function renderDeliverPick() {
 // 第一次玩：教學交給模組唸（start({ intro:true })：卡片等教學講完才出來）；之後 intro:false（主程式本來就不唸開場語，見 SELF_INTRO）。
 // 答對一題（模組的 onCorrect）＝點心 +1、同樂廣場讀字週 +1；演出完（onWin）存檔 save.detective＝{ seen, best }，結算走共用 showResult（星星＝模組算的、點心再 +2、唸 WIN_TALK）。
 let detectiveMod = null, detectiveGame = null, detectiveRun = null, detectiveWinTalk = "", detectiveAdv = null;
-const importDetective = () => detectiveMod || (detectiveMod = import("./zhuyin-detective.js?v=14").catch(e => { detectiveMod = null; throw e; }));
+const importDetective = () => detectiveMod || (detectiveMod = import("./zhuyin-detective.js?v=15").catch(e => { detectiveMod = null; throw e; }));
 const DETECTIVE_FAIL = "偵探社現在打不開，等一下再試試看！";
 async function buildDetective() {
   const tok = navToken; let m;
@@ -2739,8 +2744,8 @@ if (location.search.includes("debug")) window.__zyTower = { get game() { return 
 // 結算：三格星星＝表現（這局過 0–1 區 1 顆、2–4 區 2 顆、5 區以上或跑完 3 顆）；星星罐＝過幾區給幾顆（破紀錄再 +1，最多 ENDLESS_JAR）；點心＝2＋過幾區（最多 10）。
 // 答對 4–6 級的詞（一個字、兩個字）＝跟其他遊戲一樣第一次答對就貼貼紙；答錯記「容易搞混」（noteMix）。
 const ENDLESS = {
-  run: { url: "./zhuyin-run.js?v=2", make: "createRunGame", root: "runRoot", three: true, fail: "運動場現在打不開，等一下再試試看！" },
-  grow: { url: "./zhuyin-grow.js?v=2", make: "createGrowGame", root: "growRoot", three: false, fail: "海洋館現在打不開，等一下再試試看！" },
+  run: { url: "./zhuyin-run.js?v=3", make: "createRunGame", root: "runRoot", three: true, fail: "運動場現在打不開，等一下再試試看！" },
+  grow: { url: "./zhuyin-grow.js?v=3", make: "createGrowGame", root: "growRoot", three: false, fail: "海洋館現在打不開，等一下再試試看！" },
 };
 const ENDLESS_JAR = 10;
 // 區域名稱（介紹卡、結算用；模組載入前就要用，所以主程式自己留一份，載入後跟模組的 ZONES 對一次）
@@ -2767,7 +2772,7 @@ function endlessApi(m) {
     talk: (t, cb) => talk(t, cb), play: n => play(n), later: (fn, ms) => gLater(fn, ms), paused: () => gamePaused,
     stopVoice: () => stopSpeech(), speed: endlessSpeed(),
     petGlb: () => (save.rw.partner && save.rw.pets[save.rw.partner] ? `IMAGE/zy3d/models/${save.rw.partner}.glb` : null),
-    best: () => ({ zone: save.endless[m].zone, score: save.endless[m].best, plays: save.endless[m].plays }),   // plays：第一次玩沒有紀錄可破
+    best: () => m === "run" ? { zone: 0, score: save.endless.run.bs[lvNow - 1] || 0, plays: save.endless.run.bs[lvNow - 1] ? 1 : 0 } : ({ zone: save.endless[m].zone, score: save.endless[m].best, plays: save.endless[m].plays }),   // plays：第一次玩沒有紀錄可破
     onAnswer: a => endlessAnswer(m, a), onZone: z => endlessZone(m, z), onEnd: r => endlessEnd(m, r),
   };
 }
@@ -2781,7 +2786,7 @@ async function buildEndless() {
   if (!endlessGames[m]) endlessGames[m] = mod[E.make]($(E.root), endlessApi(m));
   const rec = save.endless[m], from = m === "run" ? 0 : rec.go && rec.at ? rec.at : 0;   // 跑跑 v2（一局 30 題）沒有打卡點
   endlessRun = { m, from, zone: from, r: null, words: [] };
-  try { await endlessGames[m].start({ zone: from, intro: selfIntro }); } catch (e) { console.warn("[" + m + "] start", e); }
+  try { await endlessGames[m].start({ zone: from, intro: selfIntro, lv: m === "run" ? lvNow : 1 }); } catch (e) { console.warn("[" + m + "] start", e); }
 }
 function endlessAnswer(m, a) {
   if (mode !== m || !endlessRun || endlessRun.r || !a || !a.q) return;
@@ -2801,9 +2806,9 @@ function endlessEnd(m, r) {
   if (mode !== m || !endlessRun || endlessRun.r || !r) return;
   locked = true; clearIdle();
   const rec = save.endless[m], score = Math.max(0, Math.floor(+r.score) || 0), zone = Math.min(99, Math.max(0, Math.floor(+r.zone) || 0));
-  const cleared = Math.min(99, Math.max(0, Math.floor(+r.zonesCleared) || 0)), record = rec.plays > 0 && score > rec.best;   // 第一次玩沒有紀錄可破
+  const cleared = Math.min(99, Math.max(0, Math.floor(+r.zonesCleared) || 0)), b0 = m === "run" ? rec.bs[lvNow - 1] || 0 : 0, record = m === "run" ? b0 > 0 && score > b0 : rec.plays > 0 && score > rec.best;   // 第一次玩沒有紀錄可破
   rec.best = Math.max(rec.best, score); rec.zone = Math.max(rec.zone, zone); rec.reach = Math.max(rec.reach, zone); rec.plays++;
-  if (m === "run") { rec.at = 0; rec.go = 0; }   // 跑跑 v2：score＝答對題數（0–30），沒有打卡點、沒有第 2 圈
+  if (m === "run") { rec.at = 0; rec.go = 0; rec.bs[lvNow - 1] = Math.max(b0, Math.min(30, score)); }   // 跑跑 v2：score＝答對題數（0–30），沒有打卡點、沒有第 2 圈
   else if (r.finished || rec.done) { rec.done = 1; rec.at = 8; rec.go = 0; }   // 跑完過第 1 圈：入口固定「🔥 挑戰第 2 圈」、預設關（＝重新走旅程；挑戰輸了也不會下次自動又進挑戰，里維 11-01）
   else { rec.at = Math.min(zone, 7); rec.go = rec.at ? 1 : 0; }
   persist();
@@ -2814,7 +2819,7 @@ function endlessEnd(m, r) {
 // 答對率：亂跑亂吃（不聽題）也會一路過區（第 1 圈不會輸），所以星星要看答對率——七成以上照算，越低打越多折（里維 11-01 實測：只點一下放著不管，答對 24／錯 40 一樣拿滿罐）
 const endlessCleared = () => endlessRun?.r?.cleared || 0;
 function endlessAcc() { const r = endlessRun?.r, a = (r?.right | 0) + (r?.wrong | 0); return a ? (r.right | 0) / a : 1; }
-function endlessStars() { const c = endlessCleared(), acc = endlessAcc(), s = c >= 5 || endlessRun?.r?.finished ? 3 : c >= 2 ? 2 : 1; return Math.max(1, Math.min(s, acc >= 0.7 ? 3 : acc >= 0.5 ? 2 : 1)); }
+function endlessStars() { const L3 = endlessRun?.m === "run" && endlessRun.r?.lv >= 4, c = endlessCleared(), acc = endlessAcc(), s = c >= 5 || endlessRun?.r?.finished ? 3 : c >= 2 ? 2 : 1; return Math.max(1, Math.min(s, acc >= (L3 ? 0.6 : 0.7) ? 3 : acc >= (L3 ? 0.4 : 0.5) ? 2 : 1)); }
 function endlessJar() {
   if (endlessRun?.m === "run") return endlessStars() + (endlessRun.r?.record ? 1 : 0);   // 跑跑 v2 一局約 3 分鐘：跟一般遊戲一樣 1–3 顆＋破紀錄 1
   const k = Math.min(1, endlessAcc() / 0.7); return Math.min(ENDLESS_JAR, Math.max(1, Math.round(endlessCleared() * k) + (endlessRun?.r?.record && k >= 1 ? 1 : 0)));
@@ -2827,11 +2832,11 @@ function endlessText() {
 }
 function endlessWinTalk() { const r = endlessRun?.r, run = endlessRun?.m === "run"; return r?.record ? "破紀錄了，好厲害！" : run ? "跑完了，好厲害！" : r?.finished ? "長成魚王了，好厲害！" : "長得好大，好厲害！"; }
 // 介紹卡：玩過＝最高紀錄；有打卡點（at）＝多一顆切換鈕：第 1 圈中途「🚩 從○○繼續」（預設開）、第 1 圈跑完「🔥 挑戰第 2 圈」（預設關）；點一下切換（存 go）
-function endlessMeta(m) {
-  const r = save.endless[m], box = el("span", "pk-txt pk-endless");
+function endlessMeta(m, lv) {                          // lv：跑跑介紹卡選的那一關（每關各記各的最高分）
+  const r = save.endless[m], b = m === "run" && lv ? (r.bs && r.bs[lv - 1]) | 0 : r.best, box = el("span", "pk-txt pk-endless");
   if (m === "run") {                                   // 跑跑 v2：一局 30 題
-    box.appendChild(el("span", "pk-long", !r.plays ? "🏁 30 題・越跑越快" : `🏁 最多答對 ${r.best}／30 題・越跑越快`));
-    box.appendChild(el("span", "pk-short", !r.plays ? "🏁 30 題" : `🏁 ${r.best}／30`));
+    box.appendChild(el("span", "pk-long", !b ? "🏁 30 題・越跑越快" : `🏁 最多答對 ${b}／30 題・越跑越快`));
+    box.appendChild(el("span", "pk-short", !b ? "🏁 30 題" : `🏁 ${b}／30`));
     return box;
   }
   box.appendChild(el("span", "pk-long", !r.plays ? "🗺️ 8 區一路玩到底・越後面越難" : m === "run" ? `🏁 最遠 ${r.best} 公尺・到過${endlessZoneName(m, r.reach)}` : `🏁 最高 ${r.best} 分・長成${endlessZoneName(m, r.reach)}`));
@@ -2858,7 +2863,7 @@ function showResult() {
   const lvr = L ? lvAfter(mode, L, roundStars) : null;   // 升級、暖身建議、高等級加碼、防刷星
   const prevBest = save.best[mode] || 0, record = isEndless(mode) ? !!endlessRun?.r?.record : lvr ? lvr.prevSt > 0 && roundStars > lvr.prevSt : prevBest > 0 && roundStars > prevBest;   // 跑跑／小魚：比分數（模組算好的），不比星星   // 個人紀錄（B14）：第一次玩沒有紀錄可破；有等級的遊戲＝跟同一級比
   if (roundStars > prevBest) save.best[mode] = roundStars;
-  const jarAdd = lvr ? lvr.jar : isEndless(mode) ? endlessJar() : roundStars;   // 跑跑／小魚：過幾區給幾顆（一局玩很久）           // 星星罐這次放幾顆（暖身局最多 1、高等級 3 星加碼）
+  const jarAdd = lvr ? lvr.jar + (mode === "run" && record ? 1 : 0) : isEndless(mode) ? endlessJar() : roundStars;   // 跑跑／小魚：過幾區給幾顆（一局玩很久）           // 星星罐這次放幾顆（暖身局最多 1、高等級 3 星加碼）
   const jarFrom = RW.jarLeft(save.rw, save.stars);
   save.stars += jarAdd; statsStars(mode, roundStars);   // 玩了什麼：這個遊戲累計星星（記表現，不是罐子）
   pzAdd("star", jarAdd); const pzGain = PZ(() => plaza.roundGain()); PZ(() => plaza.flushSoon(2500));   // 同樂廣場：收集週＝結算拿到的星星；這一局幫了多少（左上小字）；演出完合併送出
@@ -2907,7 +2912,7 @@ function resultVoice(st) {
 // ---------- v6 結算：開新一級的畫面、暖身鈕、加碼 ----------
 function lvResultVoice(st) {
   const r = st.lv; if (!r) return;
-  if (r.up) { for (const t of [LV_SAY[r.up], LV_NEW[mode][r.up]]) if (t && (r.up <= LV_MAX || voiceHas(t))) queueTalk(t); if (r.up === 3 && LVP[mode].hg) queueTalk(HG_TIP); }   // 6 級以上：只念錄過的句子（不退回系統語音）
+  if (r.up) { for (const t of [LV_SAY[r.up], LV_NEW[mode][r.up]]) if (t && ((r.up <= LV_MAX && mode !== "run") || voiceHas(t))) queueTalk(t); if (r.up === 3 && LVP[mode]?.hg) queueTalk(HG_TIP); }   // 6 級以上：只念錄過的句子（不退回系統語音）
   else if (r.warm && LV_WARM[r.warm]) queueTalk(LV_WARM[r.warm]);
 }
 function lvResultReset(st) { const b = $("lvWarmBtn"); if (b) b.classList.add("hidden"); $("resultAlbumBtn").classList.remove("hidden"); const o = $("lvUp"); if (o) o.classList.add("hidden"); }
