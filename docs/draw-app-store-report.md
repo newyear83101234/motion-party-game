@@ -3,7 +3,36 @@
 > 2026-11-09 整理。分支 `claude/hopeful-herschel-e0cc50`（還沒合併到 master、網頁版沒有任何改變）。
 > 外部事實（價格、規定、版本）都是 2026-11-09 查的，送審前要再確認一次。
 
-## 一、結論（先看這段）
+## 〇、2026-12-07 更新（最新，先看這段）
+
+**原版保留**：網頁版（含獵魔女團）完全沒動，小孩照常在網址上玩；另打標籤 `draw-original-2026-12-07` 指著上架前的原版。App 版是建置腳本從網頁版「複製一份再拿掉東西」，兩邊互不影響。
+
+**這次做的**：
+1. App 版跟上網頁版最新的 v=13（手機橫放版）。
+2. **版權清理**（助手逐張看過 36 線稿、36 貼紙、6 背景、31 個介面圖）：
+   - 獵魔女團 38 個檔：照舊整組拿掉，App 裡檔名與內容都查不到殘留。
+   - 「有笑臉的蒸汽火車」（交通工具 vehicle-2）很像湯瑪士小火車 → App 版把臉換成圓形車頭門，魔法筆配色也跟著搬過去。
+   - 背景音樂原本是 Gemini Lyria 生成，**Gemini API 條款不允許用在給 18 歲以下使用的服務** → App 版改用我用程式自己作的音樂盒曲（`app/make-bgm.py`，80 秒無縫循環，完全自有）。
+   - 開發用的測試幾何圖、程式註解裡的別家 App 名稱，不進 App。
+   - 確認沒問題：字型（粉圓，OFL 授權檔有附）、音效（Kenney／Freesound 都是 CC0＋自製）、程式套件（Capacitor，MIT）。
+   - 形象有點像但不算侵權（信心低，沒改）：戴粉紅蝴蝶結的貓貼紙、小丑魚、藍身粉耳象。想更保險可以再換。
+3. **打包固定用 Xcode 26.4**：Xcode 27 打包的話，iPad 會被允許把 App 拉成小視窗（Apple TN3192），版面還沒為這個準備。
+4. **沒有 Mac 也能先驗編譯**：新增 GitHub Actions「畫畫樂園 App 試編譯」（公開 repo 免費、不簽章、不上傳），每次改 `app/` 自動跑。
+5. 8 張商店截圖用最新版重拍（2732×2048）。
+6. 安裝三個審過的 skill（只有說明文件、沒有程式）：`apple-appstore-reviewer`（GitHub 官方）、`capacitor-app-store`、`capacitor-apple-review-preflight`（Capgo，Capacitor 的公司），送審前用它們再跑一次預審。
+
+**2026-11 之後 Apple 新增、這次補上的填寫項目**（App Store Connect 網頁上要填）：
+- **年齡分級新問卷**（4+／9+／13+／16+／18+）：全部選「無」；2026-09 起多一題「有沒有社群媒體功能」→ 選「沒有」。預計結果 4+。
+- **App 輔助使用（Accessibility）標籤**：官方說「自願」，但有開發者回報沒填會卡上線 → **要填**。誠實答法：VoiceOver、語音控制、較大字體、深色介面、減少動態、字幕、口述影像 都選「不支援」（畫畫遊戲以圖像操作為主；照實填不會被退件）。
+- **德州等州的兒童 App 年齡驗證法**：Apple 說「法律要求的地區才必須」；本 App 不登入、不連網、不收集資料，先不接 Apple 的年齡範圍 API。若 Apple 之後寄信要求，再處理。
+
+**你（阿葉）要做的，按順序**：
+1. 👤 用 iPhone 的 **Apple Developer App** 申請個人開發者帳號（拍證件、付 99 美元／年）。
+2. 👤 決定隱私頁公開的**聯絡信箱**，告訴我 → 我填進 `draw-privacy.html` 並推上網站。
+3. 👤 決定**兒童類別年齡層**（選了不能改）：建議「5 歲以下」；要選「6～8 歲」的話，我把描述的「3～10 歲」改成「6～10 歲」。
+4. 帳號下來後照第四段 2～11 步（註冊套件 ID → 建 App → API 金鑰 → Codemagic → TestFlight 帶小孩試玩 → 填商店頁 → 送審）。每一步卡住截圖給我。
+
+## 一、結論（11-09 版）
 
 - **打包方式**：用 Capacitor 8（把網頁包成 iPad App 的工具，免費、開源）。App 版內容由腳本從網頁版自動複製，**拿掉獵魔女團**，其他功能一樣。
 - **不用買 Mac**：用 Codemagic 雲端幫忙編譯、簽章、上傳（個人帳號每月 500 分鐘免費，一次大約 10～20 分鐘）。
@@ -93,11 +122,11 @@ App Store Connect（建 App、填商店頁、上傳截圖、送審）全部可�
 
   【畫完的驚喜】完成大章、扭蛋貼紙、把畫彈成音樂、回放畫畫過程。
 
-  【我的世界】畫好的角色會被剪下來，住進主題場景裡走來走去，點一下還會跳。
+  【我的小世界】畫好的角色會被剪下來，住進主題場景裡走來走去，點一下還會跳。
 
   【更多玩法】鏡子魔法畫（對稱畫）、刮刮樂、把自己的畫變成拼圖、變色龍躲貓貓、每日扭蛋、貼紙本收集。
 
-  【作品牆】作品自動存在 iPad 上，隨時接著畫；拍照做成拍立得照片。
+  【作品牆】作品自動存在 iPad 上，隨時接著畫；拍照做成相片卡。
 
   【給家長】
   ・完全離線，不需要網路
@@ -117,9 +146,12 @@ App Store Connect（建 App、填商店頁、上傳截圖、送審）全部可�
 
 - **審核備註**（App Review Information，給審查員看；另外要填聯絡人電話與信箱）：
 
-  這是給 3～10 歲兒童的離線著色遊戲，不需要登入，所有圖片、音樂、字型都在 App 裡，不連網路、沒有任何第三方 SDK。設定（首頁右上角齒輪）與「存到相簿」（作品牆或拍照後的 📥）在家長關卡後面：畫面會用國字出一題乘法（例：「十八 乘以 三 等於多少？」），用螢幕上的數字鍵輸入答案（這題是 54）。連錯 3 次會鎖 1 分鐘。答對後存相簿會打開 iOS 分享選單。隱私權政策也可以在 App 內的設定 → ℹ️ 看到。
+  這是給 3～10 歲兒童的離線著色遊戲，不需要登入，所有圖片、音樂、字型都在 App 裡，不連網路、沒有任何第三方 SDK。設定（首頁右上角齒輪）與「存到相簿」（作品牆或拍照後的 📥）在家長關卡後面：畫面會用國字出一題乘法（例：「十八 乘以 三 等於多少？」），用螢幕上的數字鍵輸入答案（這題是 54）。連錯 3 次會鎖 1 分鐘。答對後存相簿會打開 iOS 分享選單。隱私權政策也可以在 App 內的設定 → ℹ️ 看到。所有內容（36 張線稿、畫筆引擎、貼紙、拼圖、躲貓貓、音效）都內建在 App 裡，可完全離線使用，作品存在本機，並使用 iPad 原生分享選單。背景音樂為開發者自製；圖案由開發者以 AI 工具製作；字型為 SIL OFL、音效為 CC0。
 
-- **截圖**（13 吋 iPad 橫向 2732×2048）：`app/store/` 8 張（畫畫、十種畫筆、我的世界、首頁主題、貼紙本、鏡子畫、拼圖、躲貓貓），用 App 版內容在電腦上自動截的。拿到 TestFlight 後也可以改用 iPad 真機截圖。重截指令見第八段。
+  **（建議貼英文版，審查員都看得懂）**：
+  This is an offline coloring and drawing game for children aged 3–10. No login, no network access, no third-party SDKs, no ads, no in-app purchases, and no data collection. All content (36 line-art pages, the brush engine, stickers, puzzle and hide-and-seek modes, sounds and music) is bundled in the app and works fully offline; artwork is stored only on the device. Settings (gear icon, top right of the home screen) and "Save to Photos" (📥 in the gallery or after taking a photo) are behind a parental gate: a multiplication question written in Chinese numerals, answered with the on-screen keypad (example: 「十八 乘以 三」= 18 × 3 = 54). Three wrong answers lock the gate for one minute. After passing the gate, Save to Photos opens the native iOS share sheet. The privacy policy is also available in-app under Settings → ℹ️. Music was composed by the developer; illustrations were made by the developer with AI tools; the font is under SIL OFL and sound effects are CC0.
+
+- **截圖**（13 吋 iPad 橫向 2732×2048）：`app/store/` 8 張（畫畫、十種畫筆、我的小世界、首頁主題、貼紙本、鏡子畫、拼圖、躲貓貓），用 App 版內容在電腦上自動截的。拿到 TestFlight 後也可以改用 iPad 真機截圖。重截指令見第八段。
 
 ## 六、審查官結論（2026-11-09）
 
