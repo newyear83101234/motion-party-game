@@ -1,0 +1,156 @@
+/* ===================== 注音小島：🫧 射泡泡算算看（js/zhuyin-pop.js） =====================
+   全部 class 用 pp- 前綴。--u＝場地 1 單位（泡泡半徑）的 px、--vm＝畫面短邊 1%、--ds＝進度點大小、--fs＝🚀 鈕大小（都由 layout() 算好塞進 .pp-wrap）。
+   泡泡位置用 --x/--y（單位座標，泡泡中心）。 */
+.pp-wrap {
+  position: absolute; inset: 0; overflow: hidden; --u: 30px; --vm: 8px; --ds: 30px; --fs: 120px;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background:
+    radial-gradient(circle at 8% 80%, rgba(255,255,255,.3) 0 2.2%, transparent 2.4%),
+    radial-gradient(circle at 14% 66%, rgba(255,255,255,.22) 0 1.2%, transparent 1.4%),
+    radial-gradient(circle at 92% 88%, rgba(255,255,255,.25) 0 1.8%, transparent 2%),
+    radial-gradient(circle at 86% 92%, rgba(255,255,255,.2) 0 1%, transparent 1.2%),
+    linear-gradient(180deg, #c9b8ff 0%, #9fc2ff 45%, #7fd0f0 100%);
+}
+.pp-hide { display: none !important; }
+
+/* ---------- 場地 ---------- */
+.pp-field {
+  position: absolute; z-index: 1; touch-action: none; cursor: crosshair;
+  border-radius: calc(var(--u) * .9);
+  background:
+    radial-gradient(circle at 18% 72%, rgba(255,255,255,.55) 0 calc(var(--u) * .25), transparent calc(var(--u) * .28)),
+    radial-gradient(circle at 80% 58%, rgba(255,255,255,.5) 0 calc(var(--u) * .18), transparent calc(var(--u) * .21)),
+    linear-gradient(180deg, #f6f3ff 0%, #eaf3ff 55%, #dff1fb 100%);
+  box-shadow: 0 0 0 calc(var(--u) * .2) #fff, 0 0 0 calc(var(--u) * .32) #7a63d6, 0 calc(var(--u) * .35) calc(var(--u) * 1) rgba(40, 20, 90, .3);
+}
+.pp-field::before {                 /* 天花板：泡泡黏在這條紫色波浪下面 */
+  content: ""; position: absolute; left: 0; right: 0; top: calc(var(--u) * -0.32); height: calc(var(--u) * .62); z-index: 0; pointer-events: none;
+  border-radius: calc(var(--u) * .9) calc(var(--u) * .9) 0 0;
+  background: radial-gradient(circle at 50% 0, #7a63d6 62%, transparent 64%) 0 0 / calc(var(--u) * 2) calc(var(--u) * .62) repeat-x;
+}
+.pp-zone { position: absolute; left: 0; right: 0; bottom: 0; top: calc(var(--y) * var(--u)); pointer-events: none;
+  border-radius: 0 0 calc(var(--u) * .9) calc(var(--u) * .9);
+  background: linear-gradient(180deg, rgba(255, 228, 160, 0) 0%, rgba(255, 220, 140, .55) 40%, rgba(255, 210, 120, .75) 100%); }
+.pp-aim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+.pp-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+
+/* ---------- 泡泡（數字） ---------- */
+.pp-b {
+  position: absolute; left: calc((var(--x) - 1) * var(--u)); top: calc((var(--y) - 1) * var(--u));
+  width: calc(var(--u) * 2); height: calc(var(--u) * 2); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; pointer-events: none;
+  --c: #cfd8e0; --c1: #eef3f7; --c2: #9aa8b5;
+  background: radial-gradient(circle at 33% 28%, #fff 0, rgba(255,255,255,.92) 7%, var(--c1) 25%, var(--c) 60%, var(--c2) 100%);
+  box-shadow: inset 0 0 0 calc(var(--u) * .075) rgba(255,255,255,.92), inset 0 calc(var(--u) * -.22) calc(var(--u) * .32) rgba(0,0,0,.13), 0 calc(var(--u) * .07) calc(var(--u) * .15) rgba(0, 30, 70, .28);
+  transition: filter .3s, opacity .3s;
+}
+/* 每個數字固定一色（數字 % 9）：底色都夠亮、字是深色 */
+.pp-c0 { --c: #ff6b6b; --c1: #ffb3b3; --c2: #d44444; }
+.pp-c1 { --c: #4da3ff; --c1: #acd4ff; --c2: #2b78cf; }
+.pp-c2 { --c: #ffc93c; --c1: #ffe69a; --c2: #db9f16; }
+.pp-c3 { --c: #36b66c; --c1: #a6e8c2; --c2: #1d8a4c; }
+.pp-c4 { --c: #ff8fc4; --c1: #ffd0e8; --c2: #d9559a; }
+.pp-c5 { --c: #ffa94d; --c1: #ffdcae; --c2: #e0771a; }
+.pp-c6 { --c: #b79cff; --c1: #e0d4ff; --c2: #8264d6; }
+.pp-c7 { --c: #5ccbf2; --c1: #b8ecff; --c2: #2a9bc9; }
+.pp-c8 { --c: #3fcfbf; --c1: #b4f1ea; --c2: #1e9c8e; }
+.pp-n {
+  font-family: "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; font-weight: 900; line-height: 1; color: #1b2446; white-space: nowrap;
+  font-size: calc(var(--u) * 1.25); letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 calc(var(--u) * .05) #fff, 0 0 calc(var(--u) * .12) rgba(255,255,255,.9);
+}
+.pp-d2 .pp-n { font-size: calc(var(--u) * 1.02); letter-spacing: -0.05em; }
+.pp-d3 .pp-n { font-size: calc(var(--u) * .74); letter-spacing: -0.06em; }
+/* 瞄準線會打到的那顆：描一圈白邊 */
+.pp-b.pp-aimed { box-shadow: 0 0 0 calc(var(--u) * .14) #fff, 0 0 0 calc(var(--u) * .26) #6a55c8, inset 0 calc(var(--u) * -.22) calc(var(--u) * .32) rgba(0,0,0,.13); z-index: 1; }
+/* 答錯第 2 次：其他泡泡變暗、只剩答案泡泡亮 */
+.pp-layer.pp-dim .pp-b { filter: grayscale(.85) brightness(.82); opacity: .45; }
+.pp-layer .pp-b.pp-glow, .pp-layer.pp-dim .pp-b.pp-glow { filter: none; opacity: 1; z-index: 2; animation: ppGlow 1s ease-in-out infinite; }
+@keyframes ppGlow { 0%, 100% { box-shadow: 0 0 0 calc(var(--u) * .08) #fff, 0 0 calc(var(--u) * .5) calc(var(--u) * .22) rgba(255, 213, 74, .95); transform: scale(1); }
+  50% { box-shadow: 0 0 0 calc(var(--u) * .1) #fff, 0 0 calc(var(--u) * .9) calc(var(--u) * .4) rgba(255, 213, 74, .8); transform: scale(1.08); } }
+.pp-fly { z-index: 6; --c: #fff1b8; --c1: #fffbe8; --c2: #f2c94c; }
+.pp-ring { position: absolute; z-index: 4; pointer-events: none; opacity: 0;
+  left: calc((var(--x) - 1) * var(--u)); top: calc((var(--y) - 1) * var(--u)); width: calc(var(--u) * 2); height: calc(var(--u) * 2);
+  border-radius: 50%; border: calc(var(--u) * .2) solid #ffd54a; box-sizing: border-box; }
+.pp-ring.on { animation: ppRing 1.1s ease-out infinite; }
+@keyframes ppRing { 0% { transform: scale(.85); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
+.pp-dotsln circle { fill: #fff; stroke: #6a55c8; stroke-width: .08; }
+.pp-dotsln.pp-gold circle { fill: #ffd54a; stroke: #e07b00; stroke-width: .1; animation: ppDot 1s ease-in-out infinite; }
+@keyframes ppDot { 50% { opacity: .45; } }
+.pp-arrow { fill: #6a55c8; stroke: #fff; stroke-width: .12; stroke-linejoin: round; }
+
+/* ---------- 發射台：算式泡泡（橢圓、大字） ---------- */
+.pp-pill { position: absolute; z-index: 5; cursor: pointer; transform: translate(-50%, -50%);
+  left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); width: calc(var(--u) * 9.4); height: calc(var(--u) * 2.75);
+  border-radius: calc(var(--u) * 1.4); display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  background: radial-gradient(ellipse at 30% 25%, #fff 0, #fffdf2 18%, #fff1b8 55%, #f2c94c 100%);
+  box-shadow: inset 0 0 0 calc(var(--u) * .1) rgba(255,255,255,.95), inset 0 calc(var(--u) * -.25) calc(var(--u) * .4) rgba(160, 100, 0, .18), 0 calc(var(--u) * .12) calc(var(--u) * .3) rgba(60, 30, 0, .3); }
+.pp-pill-t { font-family: "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif; font-weight: 900; color: #2a1d5c; white-space: nowrap; line-height: 1;
+  font-size: calc(var(--u) * var(--k, 1.4)); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.pp-pill.pp-shown .pp-pill-t { color: #0b7a3e; }
+/* 12-07 1～3 級：算式下面一排小圓點（加＝紫＋橘兩色；減＝最後 b 個變空心＝拿走） */
+.pp-cnt { display: none; }
+.pp-pill.pp-hascnt { flex-direction: column; gap: calc(var(--u) * .12); }
+.pp-pill.pp-hascnt .pp-cnt { display: flex; align-items: center; gap: calc(var(--u) * .1); }
+.pp-cd { width: calc(var(--u) * .56); height: calc(var(--u) * .56); border-radius: 50%; box-sizing: border-box; }
+.pp-ca { background: #6a55c8; } .pp-cb { background: #ff8a3d; }
+.pp-cx { border: calc(var(--u) * .1) solid #6a55c8; background: transparent; opacity: .55; }
+.pp-cgap { width: calc(var(--u) * .45); }
+
+/* ---------- 進度點、🚀 發射鈕 ---------- */
+.pp-dots { position: absolute; z-index: 4; transform: translate(-50%, -50%); display: grid; grid-template-columns: repeat(10, var(--ds)); gap: calc(var(--ds) * .22); pointer-events: none; }
+.pp-dots.pp-two { grid-template-columns: repeat(5, var(--ds)); }
+.pp-dot { width: var(--ds); height: var(--ds); border-radius: 50%; box-sizing: border-box; background: rgba(255,255,255,.55); border: calc(var(--ds) * .12) solid rgba(255,255,255,.9);
+  box-shadow: 0 calc(var(--ds) * .06) calc(var(--ds) * .15) rgba(30, 20, 80, .2); }
+.pp-dot.pp-cur { border-color: #ffd54a; animation: ppCur 1s ease-in-out infinite; }
+@keyframes ppCur { 50% { box-shadow: 0 0 0 calc(var(--ds) * .18) rgba(255, 213, 74, .5); } }
+.pp-dot.pp-on { background: radial-gradient(circle at 33% 28%, #fff 0, #ffe69a 25%, #ffc93c 60%, #db9f16 100%); border-color: #fff; }
+.pp-dot.pp-help { background: radial-gradient(circle at 33% 28%, #fff 0, #d6ecff 40%, #9fc8f0 100%); border-color: #fff; }
+.pp-fire { position: absolute; z-index: 6; transform: translate(-50%, -50%); width: var(--fs); height: var(--fs); border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+  background: radial-gradient(circle at 35% 28%, #fff 0, #ffe0f0 18%, #ff7bb0 60%, #d9407e 100%);
+  box-shadow: inset 0 0 0 calc(var(--fs) * .05) rgba(255,255,255,.9), 0 calc(var(--fs) * .06) calc(var(--fs) * .14) rgba(90, 0, 40, .35);
+  display: flex; align-items: center; justify-content: center; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pp-fire:active { transform: translate(-50%, -50%) scale(.92); }
+.pp-fire-ic { font-size: calc(var(--fs) * .5); line-height: 1; transform: rotate(-45deg); pointer-events: none; }
+.pp-fire.pp-hint { animation: ppHint .8s ease-in-out infinite; }
+@keyframes ppHint { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,213,74,.9); } 50% { box-shadow: 0 0 0 calc(var(--fs) * .18) rgba(255,213,74,0); } }
+.pp-end .pp-fire, .pp-end .pp-dots { opacity: .35; transition: opacity .4s; }
+
+/* ---------- 手指示範 ---------- */
+.pp-finger { position: absolute; z-index: 20; pointer-events: none; font-size: calc(var(--u) * 2.4); line-height: 1; transform: translate(-30%, -8%);
+  transition: left .42s ease-in-out, top .42s ease-in-out; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+.pp-finger.pp-tap { animation: ppTap .5s ease-in-out 2; }
+@keyframes ppTap { 50% { transform: translate(-30%, -8%) scale(.82); } }
+
+/* ---------- 特效 ---------- */
+.pp-fx { position: absolute; inset: 0; z-index: 15; pointer-events: none; overflow: hidden; }
+.pp-spark { position: absolute; width: calc(var(--u) * .4); height: calc(var(--u) * .4); margin: calc(var(--u) * -.2) 0 0 calc(var(--u) * -.2); border-radius: 50%; background: #fff6b0;
+  box-shadow: 0 0 calc(var(--u) * .3) #ffd54a; animation: ppSpark .5s ease-out forwards; }
+@keyframes ppSpark { to { transform: translate(var(--sx), var(--sy)) scale(.2); opacity: 0; } }
+.pp-plus { position: absolute; transform: translate(-50%, -50%); font: 900 calc(var(--u) * 1.5)/1 "Arial Rounded MT Bold", system-ui, sans-serif; color: #ff5a8a;
+  text-shadow: 0 0 calc(var(--u) * .12) #fff, 0 calc(var(--u) * .06) 0 #fff; animation: ppPlus 1s ease-out forwards; }
+@keyframes ppPlus { 0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; } 25% { transform: translate(-50%, -90%) scale(1.15); opacity: 1; } 100% { transform: translate(-50%, -260%) scale(1); opacity: 0; } }
+.pp-star { position: absolute; transform: translate(-50%, -50%); font-size: calc(var(--u) * 1.1); line-height: 1; color: var(--c); text-shadow: 0 0 calc(var(--u) * .15) #fff; animation: ppStar .9s ease-out forwards; }
+@keyframes ppStar { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 1; } 100% { transform: translate(calc(-50% + var(--sx)), calc(-50% + var(--sy))) scale(1.2) rotate(140deg); opacity: 0; } }
+.pp-banner { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: flex; gap: calc(var(--vm) * 2); padding: calc(var(--vm) * 3) calc(var(--vm) * 5);
+  border-radius: calc(var(--vm) * 5); background: rgba(255,255,255,.94); box-shadow: 0 calc(var(--vm) * 1) calc(var(--vm) * 3) rgba(40, 20, 90, .3); animation: ppBanner .5s cubic-bezier(.2,1.6,.4,1); }
+.pp-banner span { font-size: calc(var(--vm) * 14); line-height: 1; color: #d8d2e8; }
+.pp-banner span.on { color: #ffc21a; text-shadow: 0 0 calc(var(--vm) * 2) rgba(255, 200, 40, .7); }
+@keyframes ppBanner { from { transform: translate(-50%, -50%) scale(.3); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
+.pp-conf { position: absolute; top: -4%; width: calc(var(--vm) * 2.2); height: calc(var(--vm) * 3.2); border-radius: 30%; background: var(--c); animation: ppConf 1.8s ease-in var(--d) forwards; }
+@keyframes ppConf { to { transform: translateY(110vh) rotate(540deg); } }
+.pp-hide-pill, .pp-pill.pp-hide { display: none; }
+
+/* ---------- 太窄（幾乎不會用到）：請他橫過來；左上 🏠🎵 不蓋 ---------- */
+.pp-rotate { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(40, 25, 90, .9);
+  clip-path: polygon(118px 0, 100% 0, 100% 100%, 0 100%, 0 118px, 118px 118px); }
+.pp-rot-ico { font-size: 24vmin; line-height: 1; animation: ppRot 1.8s ease-in-out infinite; }
+@keyframes ppRot { 0%, 30% { rotate: 0deg; } 60%, 100% { rotate: -90deg; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-ring.on, .pp-dot.pp-cur, .pp-fire.pp-hint, .pp-rot-ico, .pp-dotsln.pp-gold circle { animation: none; }
+  .pp-layer .pp-b.pp-glow { animation-duration: 2s; }
+  .pp-finger { transition-duration: .2s; }
+  .pp-plus, .pp-star, .pp-spark { animation-duration: .45s; }
+  .pp-conf { animation-duration: .9s; }
+}

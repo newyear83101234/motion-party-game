@@ -8,7 +8,11 @@
 //   一局固定 GATES（30）道門，越後面越快：讀題時間（門出現到撞上）第 1 道約 6 秒 → 第 30 道約 2.6 秒，門跟門之間也跑越快；剛連錯（出題核心 easy>0）那幾題多 1 秒。
 //   門一出現世界放慢到「剛好這麼多秒才撞上」；小孩點好卡 0.5 秒後恢復原速。每 4 道門換一種風景（角落小提示，不擋畫面、不中斷）。
 //   跑過第 30 道＝衝過終點線（彩帶、夥伴跳、「跑到終點了！」）→ 夥伴回頭揮手＋大字「答對 N 題！」2 秒 → onEnd。沒有愛心、不會中途結束。
-// 介面：createRunGame(root, api) → { start({ intro }), stop(), relayout(), state() }（start 的 zone 參數不用了：永遠從第 1 題開始）
+// v3（12-05 阿葉：「注音會擋到的地方優化一下」「豐富玩法，增加一些關卡或難度，主要先優化這一個關卡」）：
+//   版面：鏡頭用算的（地平線放在大圖下面、夥伴的腳在注音卡上面），注音卡改放左右下角、寬度照字數；聲調跟注音同色、照教育部位置（不再標紅放大）。
+//   五個關卡（STAGES；start 的 lv）：1 原本的玩法；2 木頭和水坑（要跳）＋磁鐵、變大蘑菇；3 每 8 題坐一次火箭飛上天撿金幣；4 三道門；5 三道門＋大魔王（答對丟星星打牠，終點一定打敗）。
+//   跳：木頭快到時畫面下方跳出「跳！」大鈕，這時點哪裡都算跳，按了一定跳得過；上滑、空白鍵、↑ 隨時能跳。沒跳＝絆一下，不算答錯、不扣東西。
+// 介面：createRunGame(root, api) → { start({ intro, lv }), stop(), relayout(), state() }（start 的 zone 參數不用了：永遠從第 1 題開始）
 //   api：say talk play later paused stopVoice speed petGlb best onAnswer onEnd（不呼叫 onZone）
 //   onEnd(r)：r = { finished: true, total: 30, right, wrong, score（＝答對題數）, ms（遊戲時間）, coins, words（答對的國字）,
 //                   zone（最後的風景編號 0–7）, zonesCleared（跑完的風景數）, record（right > api.best().score） }
@@ -16,12 +20,12 @@
 // 3D：自己的小 Three.js 場景，全部程式畫（低多邊形、圓角、跟小島同一套色感）；不開陰影貼圖，地上用柔和的圓影子（便宜、iPad 順）。
 //   遊戲裡所有時間都走「遊戲時鐘」：暫停時不走、乘 api.speed（測試加速）；每格切成 1/60 秒的小步走，加速也不會漏撿金幣。
 //   stop() 收掉 rAF、事件、語音，dispose 全部 GPU 資源、forceContextLoss。
-// 測試掛鉤：window.__zyRun（state answer setGate lane move auto stats world cards）。
+// 測試掛鉤：window.__zyRun（state answer setGate lane move jump auto stats world cards pic boxes）。
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { createPicAsker } from "./zhuyin-endless-core.js?v=2";   // 兩款同一個網址（只載一次）；改了核心要一起升
+import { createPicAsker } from "./zhuyin-endless-core.js?v=3";   // 兩款同一個網址（只載一次）；改了核心要一起升
 
 const ROOT = new URL("../", import.meta.url).href;            // 專案根目錄（主程式、試玩頁都對）
 const CAT = ROOT + "IMAGE/zy3d/models/cat.glb";               // 沒選夥伴、或夥伴模型載不到 → 小貓
@@ -33,6 +37,14 @@ export const ZONES = [                                         // 每 4 道門�
   { name: "糖果城", ico: "🍭" }, { name: "火山", ico: "🌋" }, { name: "夜空", ico: "🌙" }, { name: "彩虹橋", ico: "🌈" },
 ];
 const PER_THEME = 4;
+// 五個關卡：name 開局小提示、介紹卡；three 三道門；jump 木頭水坑；item 磁鐵蘑菇；fly 第幾題答完坐火箭；boss 大魔王；T 讀題秒數（第 1 題、第 30 題）；theme 從哪種風景開始
+export const STAGES = [null,
+  { name: "看圖選門", ico: "🏃", T: [6.0, 2.6], theme: 0 },
+  { name: "跳過木頭", ico: "🪵", T: [5.6, 2.6], jump: true, item: true, theme: 1 },
+  { name: "坐火箭", ico: "🚀", T: [5.4, 2.5], jump: true, item: true, fly: [3, 13, 23], theme: 0 },
+  { name: "三道門", ico: "🚪", T: [6.6, 3.4], jump: true, item: true, fly: [12, 22], three: true, theme: 3 },
+  { name: "大魔王", ico: "👾", T: [6.2, 3.2], jump: true, item: true, fly: [15], three: true, boss: true, theme: 5 },
+];
 // api.talk 會念的固定台詞（tools/voice/build_lines.py 收；改句子要一起改那邊）
 export const LINES = {
   intro: "看圖片，跑進對的注音門！",          // 第一次玩（intro:true）開跑前，手指示範點左右注音卡
@@ -41,28 +53,32 @@ export const LINES = {
   finish: "跑到終點了！好厲害！",              // 衝過終點線
 };
 // 只顯示、不念的字
-const TEXT = { score: n => `答對 ${n} 題！`, record: "新紀錄！", prog: (n, t) => `第 ${n}／${t} 題` };
+const TEXT = { score: n => `答對 ${n} 題！`, record: "新紀錄！", boss: "打敗大魔王了！", prog: (n, t) => `第 ${n}／${t} 題` };
 
 // ===================== 數字 =====================
 const LANE = 2.6, LANES = [-LANE, 0, LANE];                  // 三條跑道的 x（門只在左右兩條，中間是花叢）
-const GATE_LANES = [0, 2];
+const GATE_LANES = [0, 2], ALL_LANES = [0, 1, 2];             // 第 4 關起三道門（中間也有門、沒有花叢）
 const ROAD_HALF = LANE * 1.5 + 0.2;                          // 路面半寬
 const PET_H = 1.0;                                           // 夥伴身高
 const VIEW = 66, BEHIND = 14;                                // 前面畫多遠、後面多遠收掉
+const CAM_X = 0.32, CAM_L = 0.18;                            // 鏡頭跟著夥伴左右移多少
 const D_MAX = 30;                                            // 門最遠在多遠出現（再遠字太小）
 const HIT = 0.7;                                             // 門跑到夥伴鼻子前 0.7 算「跑進去了」
 const SIGN_Y = 2.5;                                          // 門上招牌中心高度（下面留 1.37 給夥伴鑽過）
 const LANE_COL = ["#ff6f9f", "#ffbe2e", "#46b2ff"];         // 左粉、（中黃，沒用到）、右藍：門與注音卡同色
-const INK = "#22305a", TONE_COL = "#f0563a";                // 注音字色、聲調色（聲調放大 1.5 倍並上色）
+const INK = "#22305a";                                       // 注音字色；聲調同色（老闆規格，12-05 改回來）
 const HAN_FONT = '"PingFang TC","Microsoft JhengHei","Noto Sans TC","Heiti TC",sans-serif';
+const BOSS_HIT_D = 10;                                       // 大魔王在夥伴前面多遠挨打
 const BOOST_S = 1.0, BOOST_K = 1.6;                          // 答對衝刺：約 1 秒、1.6 倍速
 const FALL_S = 1.2, FALL_STOP = 0.9;                         // 跌倒：1.2 秒爬起來；前 0.9 秒停住
 // 越後面越快（p＝第幾道門 0→1）：讀題 6 → 2.6 秒；門跟門之間的跑速 6.5 → 12.5；路段 2.6 → 2.0 秒
 const prog = i => Math.max(0, Math.min(1, i / (GATES - 1)));
-const readTime = i => 6.0 - 3.4 * prog(i);
 const runSpeed = i => 6.5 + 6.0 * prog(i);
 const gapTime = i => 2.6 - 0.6 * prog(i);
-const themeOf = i => Math.floor(Math.min(i, GATES - 1) / PER_THEME) % ZONES.length;
+const themeOf = (i, from = 0) => (from + Math.floor(Math.min(i, GATES - 1) / PER_THEME)) % ZONES.length;
+const JUMP_WIN = 1.5;                                        // 木頭快到的前 1.5 秒跳出「跳！」鈕（這時點哪裡都算跳）
+const ITEM_S = 8;                                            // 磁鐵、變大維持幾秒（讀題時不倒數）
+const FLY_Y = 8, FLY_S = 6;                                // 火箭飛多高、飛幾秒
 
 // ===================== 模組共用：快取、計數 =====================
 export const RUN_CTX = { made: 0, live: 0, frames: 0 };    // WebGL context 計數＋畫了幾格（測試查洩漏、查 stop 後有沒有殘留 rAF）
@@ -196,16 +212,17 @@ function groundPaint(g, base, dots, seed) {
   for (let i = 0; i < 70; i++) { g.fillStyle = dots[i % dots.length]; g.beginPath(); g.arc(R() * N, R() * N, 1.2 + R() * 3, 0, 7); g.fill(); }
 }
 
-// ===================== 注音（直排：每個音節一欄、聲調在最後一個符號右上方、輕聲在頂上；聲調放大 1.5 倍並上色） =====================
+// ===================== 注音（直排：每個音節一欄、聲調在最後一個符號右上方、輕聲在頂上；聲調跟注音同色） =====================
+const TONE_W = 0.56;                                         // 聲調那一欄佔幾個字寬
 function measureZ(text) {
   const syls = String(text).split(" ").filter(Boolean).map(splitSyl);
-  let w = 0; syls.forEach((s, i) => { w += 1 + (s.tone >= 2 && s.tone <= 4 ? 0.8 : 0.08) + (i ? 0.2 : 0); });
+  let w = 0; syls.forEach((s, i) => { w += 1 + (s.tone >= 2 && s.tone <= 4 ? TONE_W : 0.08) + (i ? 0.2 : 0); });
   const n = Math.max(1, ...syls.map(s => [...s.sym].length)), light = syls.some(s => s.tone === 5);
   return { syls, w, h: n * 0.92 + (light ? 0.45 : 0) + 0.1, n, light };
 }
 function toneMark(g, t, cx, cy, b) {                         // b＝聲調方框邊長；形狀跟主程式 css 的向量聲調一樣（10×10 格）
   const P = (px, py) => [cx - b / 2 + px / 10 * b, cy - b / 2 + py / 10 * b];
-  g.strokeStyle = g.fillStyle = TONE_COL; g.lineWidth = b * 0.24; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
+  g.strokeStyle = g.fillStyle = INK; g.lineWidth = b * 0.24; g.lineCap = "round"; g.lineJoin = "round"; g.beginPath();
   if (t === 2) { g.moveTo(...P(2.4, 8.6)); g.lineTo(...P(7.6, 1.4)); g.stroke(); }
   else if (t === 3) { g.moveTo(...P(1.6, 2.2)); g.lineTo(...P(5, 8)); g.lineTo(...P(8.4, 2.2)); g.stroke(); }
   else if (t === 4) { g.moveTo(...P(2.4, 1.4)); g.lineTo(...P(7.6, 8.6)); g.stroke(); }
@@ -220,9 +237,9 @@ function drawZ(g, text, cx, cy, maxW, maxH, maxS) {
     if (i) x += 0.2 * s;
     const ch = [...sy.sym], n = ch.length, top = top0 + (M.n - n) * cell / 2;
     g.fillStyle = INK; ch.forEach((c, k) => g.fillText(c, x + 0.5 * s, top + (k + 0.5) * cell + 0.03 * s));
-    if (sy.tone >= 2 && sy.tone <= 4) toneMark(g, sy.tone, x + 1.36 * s, top + (n - 1) * cell + 0.06 * s, 0.75 * s);
-    else if (sy.tone === 5) toneMark(g, 5, x + 0.5 * s, top - 0.24 * s, 0.4 * s);
-    x += (1 + (sy.tone >= 2 && sy.tone <= 4 ? 0.8 : 0.08)) * s;
+    if (sy.tone >= 2 && sy.tone <= 4) toneMark(g, sy.tone, x + 1.25 * s, top + (n - 1) * cell + 0.12 * s, 0.52 * s);
+    else if (sy.tone === 5) toneMark(g, 5, x + 0.5 * s, top - 0.2 * s, 0.36 * s);
+    x += (1 + (sy.tone >= 2 && sy.tone <= 4 ? TONE_W : 0.08)) * s;
   });
 }
 // 門上的招牌：跑道顏色的粗框＋白底＋注音
@@ -231,7 +248,7 @@ function drawSign(cv, text, col) {
   g.clearRect(0, 0, N, N);
   rr(4, 4, N - 8, N - 8, 64); g.fillStyle = col; g.fill();
   rr(30, 30, N - 60, N - 60, 44); g.fillStyle = "#fffdf6"; g.fill();
-  drawZ(g, text, N / 2, N / 2, N - 96, N - 96, 300);
+  drawZ(g, text, N / 2, N / 2, N - 84, N - 84, 300);
 }
 // DOM 版（注音卡、題目列）：class 一律 run- 開頭，聲調用 css 遮罩畫（跟門上同一個形狀）
 function zyEl(text, fs) {
@@ -311,6 +328,17 @@ export function createRunGame(root, api) {
     w.coinIM = IM(merge([part(cyl(0.34, 0.34, 0.1, 14), "#ffc21f", { rx: Math.PI / 2 }), part(cyl(0.22, 0.22, 0.13, 10), "#ffe066", { rx: Math.PI / 2 })]), M(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x4a3200 })), 220);   // 金幣很多（隧道一次上百個）：面數壓低
     w.boxIM = IM(merge([part(rbox(1.0, 1.0, 1.0, 0.08), "#d79a5c"), part(rbox(1.04, 0.16, 1.04, 0.04), "#b3743d", { y: 0.3 }), part(rbox(1.04, 0.16, 1.04, 0.04), "#b3743d", { y: -0.3 }),
       part(rbox(0.16, 1.04, 1.04, 0.04), "#b3743d", { x: 0.3 }), part(rbox(0.16, 1.04, 1.04, 0.04), "#b3743d", { x: -0.3 })]), vcMat, 8);
+    // 12-05 第 2 關起：橫躺的木頭、水坑（擋住三條跑道，要跳）；磁鐵、變大蘑菇（套在泡泡裡）
+    const W3 = ROAD_HALF * 2 - 0.5;
+    w.logIM = IM(merge([part(cyl(0.42, 0.42, W3, 12), "#a9713f", { y: 0.42, rz: Math.PI / 2 }), part(cyl(0.43, 0.43, 0.14, 12), "#7d4f28", { x: -W3 * 0.28, y: 0.42, rz: Math.PI / 2 }), part(cyl(0.43, 0.43, 0.14, 12), "#7d4f28", { x: W3 * 0.28, y: 0.42, rz: Math.PI / 2 }),
+      ...[-1, 1].flatMap(k => [part(cyl(0.4, 0.4, 0.06, 12), "#f0cf9a", { x: k * (W3 / 2 + 0.01), y: 0.42, rz: Math.PI / 2 }), part(cyl(0.2, 0.2, 0.08, 10), "#cf9b5f", { x: k * (W3 / 2 + 0.02), y: 0.42, rz: Math.PI / 2 })]),
+      part(ball(0.2, 0), "#5cbf4f", { x: 0.9, y: 0.86, sy: 0.6 }), part(ball(0.16, 0), "#6fcd5c", { x: 1.15, y: 0.84, sy: 0.6 }), part(ball(0.18, 0), "#5cbf4f", { x: -1.5, y: 0.85, sy: 0.6 })]), vcMat, 6);
+    w.pudIM = IM(merge([part(cyl(1, 1.04, 0.05, 28), "#ffffff", { y: 0.025, sx: W3 / 2, sz: 0.92 }), part(cyl(1, 1, 0.06, 28), "#49b4f5", { y: 0.035, sx: W3 / 2 - 0.16, sz: 0.76 }), part(cyl(1, 1, 0.065, 20), "#8fd8ff", { x: -0.9, y: 0.04, z: -0.15, sx: 1.2, sz: 0.2 }), part(cyl(1, 1, 0.065, 20), "#8fd8ff", { x: 1.3, y: 0.04, z: 0.2, sx: 0.8, sz: 0.14 })]), glowMat, 6);
+    const bubMat = M(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false }));
+    w.bubIM = IM(ball(0.8, 2), bubMat, 6);
+    const magGeo = () => merge([part(torus(0.34, 0.13, Math.PI, 14), "#ff4f5f", { y: 0 }), part(cyl(0.13, 0.13, 0.22, 8), "#ff4f5f", { x: -0.34, y: -0.1 }), part(cyl(0.13, 0.13, 0.22, 8), "#ff4f5f", { x: 0.34, y: -0.1 }), part(cyl(0.135, 0.135, 0.18, 8), "#f4f6fb", { x: -0.34, y: -0.28 }), part(cyl(0.135, 0.135, 0.18, 8), "#f4f6fb", { x: 0.34, y: -0.28 })]);
+    w.magIM = IM(magGeo(), vcMat, 6);
+    w.mushIM = IM(merge([part(cyl(0.18, 0.24, 0.4, 10), "#fff4df", { y: -0.22 }), part(dome(0.46), "#ff5a5a", { y: -0.06, sy: 0.85 }), ...[0, 1, 2, 3, 4].map(k => part(ball(0.085, 0), "#ffffff", { x: Math.cos(k * 1.257) * 0.33, y: 0.12, z: Math.sin(k * 1.257) * 0.33 })), part(ball(0.1, 0), "#ffffff", { y: 0.33 })]), vcMat, 6);
     w.confIM = IM(paint(new THREE.PlaneGeometry(0.16, 0.26), "#ffffff"), M(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false })), 260, true);
     // 地上的圓影子（柔和、便宜）
     const blob = canvasTex(64, g => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.55, "rgba(255,255,255,0.55)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
@@ -378,7 +406,27 @@ export function createRunGame(root, api) {
     w.cart = new THREE.Mesh(G(merge([part(rbox(1.15, 0.12, 1.45, 0.05), "#ff5f8f", { y: 0.3 }), part(rbox(0.12, 0.55, 1.45, 0.05), "#ff5f8f", { x: -0.56, y: 0.6 }), part(rbox(0.12, 0.55, 1.45, 0.05), "#ff5f8f", { x: 0.56, y: 0.6 }),
       part(rbox(1.15, 0.55, 0.12, 0.05), "#ffd23f", { y: 0.6, z: 0.68 }), part(rbox(1.15, 0.55, 0.12, 0.05), "#ffd23f", { y: 0.6, z: -0.68 }),
       ...[[-0.5, 0.45], [0.5, 0.45], [-0.5, -0.45], [0.5, -0.45]].map(([x, z]) => part(cyl(0.2, 0.2, 0.12, 10), "#5a4a7a", { x: x * 1.12, y: 0.2, z, rz: Math.PI / 2 }))])), vcMat);
-    ride.add(w.board, w.cart); w.board.visible = w.cart.visible = false;
+    // 火箭（第 3 關起坐著飛）：橫躺、尖頭朝前（-z）；停在路上等的那台也是它的複本
+    const rkGeo = G(merge([part(cyl(0.42, 0.42, 1.5, 14), "#ffffff", { y: 0.45, rx: Math.PI / 2 }), part(cone(0.42, 0.75, 14), "#ff5d6c", { y: 0.45, z: -1.12, rx: -Math.PI / 2 }), part(cyl(0.44, 0.44, 0.18, 14), "#4fb8ff", { y: 0.45, z: -0.35, rx: Math.PI / 2 }), part(cyl(0.3, 0.4, 0.22, 14), "#5a6480", { y: 0.45, z: 0.84, rx: Math.PI / 2 }),
+      ...[0, 1, 2].map(k => { const a = Math.PI / 2 + k * 2.0944; return part(rbox(0.12, 0.55, 0.6, 0.05), "#ff5d6c", { x: Math.cos(a) * 0.55, y: 0.45 + Math.sin(a) * 0.55 * (k ? 1 : 0.6), z: 0.5, rz: a - Math.PI / 2 }); })]));
+    w.rocket = new THREE.Mesh(rkGeo, vcMat);
+    w.flame = new THREE.Mesh(G(merge([part(cone(0.3, 1.1, 10), "#ff8a2a", { y: 0.45, z: 1.45, rx: Math.PI / 2 }), part(cone(0.17, 0.7, 8), "#ffe36e", { y: 0.45, z: 1.28, rx: Math.PI / 2 })])), glowMat);
+    w.rocket.add(w.flame);
+    w.rkWait = new THREE.Mesh(rkGeo, vcMat); w.rkWait.visible = false; scene.add(w.rkWait);
+    ride.add(w.board, w.cart, w.rocket); w.board.visible = w.cart.visible = w.rocket.visible = false;
+    // 吃到磁鐵：夥伴頭上飄一個磁鐵
+    w.magOn = new THREE.Mesh(G(magGeo()), vcMat); w.magOn.visible = false; holder.add(w.magOn);
+    // 大魔王（第 5 關）：程式畫的圓滾滾紫色怪獸（臉朝 +z＝看著小孩）；不嚇人
+    const bossBody = M(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x000000 }));
+    w.bossMat = bossBody;
+    const boss = new THREE.Group(), bossIn = new THREE.Group(); boss.add(bossIn);
+    bossIn.add(new THREE.Mesh(G(merge([part(ball(1.25, 3), "#b494ff", { y: 1.5, sy: 1.05 }), part(ball(0.85, 2), "#efe6ff", { y: 1.2, z: 0.58, sz: 0.75 }), part(cone(0.26, 0.8, 10), "#ffd23f", { x: -0.72, y: 2.85, rz: 0.4 }), part(cone(0.26, 0.8, 10), "#ffd23f", { x: 0.72, y: 2.85, rz: -0.4 }),
+      part(ball(0.36, 2), "#ffffff", { x: -0.45, y: 2.0, z: 1.0, sz: 0.6 }), part(ball(0.36, 2), "#ffffff", { x: 0.45, y: 2.0, z: 1.0, sz: 0.6 }), part(ball(0.16, 1), "#22252e", { x: -0.38, y: 1.96, z: 1.22, sz: 0.5 }), part(ball(0.16, 1), "#22252e", { x: 0.38, y: 1.96, z: 1.22, sz: 0.5 }),
+      part(rbox(0.5, 0.11, 0.12, 0.04), "#5b3aa8", { x: -0.45, y: 2.4, z: 1.05, rz: -0.35 }), part(rbox(0.5, 0.11, 0.12, 0.04), "#5b3aa8", { x: 0.45, y: 2.4, z: 1.05, rz: 0.35 }),
+      part(rbox(0.95, 0.34, 0.16, 0.08), "#4a2470", { y: 1.38, z: 1.22 }), part(cone(0.1, 0.2, 6), "#ffffff", { x: -0.28, y: 1.46, z: 1.32, rx: Math.PI }), part(cone(0.1, 0.2, 6), "#ffffff", { x: 0.28, y: 1.46, z: 1.32, rx: Math.PI }),
+      part(ball(0.34, 1), "#9c78f2", { x: -1.35, y: 1.45, z: 0.25 }), part(ball(0.34, 1), "#9c78f2", { x: 1.35, y: 1.45, z: 0.25 }), part(ball(0.36, 1), "#8d68e6", { x: -0.55, y: 0.25, z: 0.2, sz: 1.3 }), part(ball(0.36, 1), "#8d68e6", { x: 0.55, y: 0.25, z: 0.2, sz: 1.3 })])), bossBody));
+    boss.visible = false; scene.add(boss); w.boss = boss; w.bossIn = bossIn;
+    w.shot = new THREE.Mesh(G(paint(starGeo(0.5, 0.2), "#ffd84d")), glowMat); w.shot.visible = false; scene.add(w.shot);   // 丟出去打魔王的星星
     w.dispose = () => {
       if (w.dead) return; w.dead = true;
       const geos = new Set(res.geos), mats = new Set(res.mats);
@@ -415,7 +463,7 @@ export function createRunGame(root, api) {
     W.sky = { from: instant ? null : { sky: W.scene.background.clone(), hill: W.hillMat.color.clone(), hs: W.hemi.color.clone(), hg: W.hemi.groundColor.clone(), hi: W.hemi.intensity, sc: W.sun.color.clone(), si: W.sun.intensity, star: W.starMat.opacity, disc: W.discMat.color.clone() },
       to: { sky: new THREE.Color(t.sky), hill: new THREE.Color(t.hill), hs: new THREE.Color(L.hs), hg: new THREE.Color(L.hg), hi: L.hi, sc: new THREE.Color(L.sc), si: L.si, star: L.star, disc: new THREE.Color(L.disc) }, t0: st ? st.clock : 0 };
     if (instant) skyLerp(1);
-    if (st) for (const it of st.decor) it.kind = pickKind(i, it.side);   // 現有的路邊東西一起換成新風景的（淡淡的白光蓋住）
+    if (st) for (const it of st.decor) if (!it.fixed) it.kind = pickKind(i, it.side);   // 現有的路邊東西一起換成新風景的（淡淡的白光蓋住）
     W.board.visible = i === 3; W.cart.visible = i === 4;
     st && (st.theme = i);
   }
@@ -468,21 +516,24 @@ export function createRunGame(root, api) {
     const track = mk("div", "run-track noann", progEl), fill = mk("div", "run-fill", track), runner = mk("div", "run-runner", track, "🐾"); mk("div", "run-flag", track, "🏁");
     const picCard = mk("div", "run-piccard run-off noann", wrap), pic = mk("div", "run-pic", picCard);
     const hud = mk("div", "run-hud noann", wrap);
+    const bossEl = mk("div", "run-chip run-boss run-hide", hud); mk("span", "", bossEl, "👾"); const bossHp = mk("i", "", mk("div", "run-hp", bossEl));
     const coins = mk("div", "run-chip run-coins", hud); mk("span", "", coins, "🪙"); const coinN = mk("b", "", coins, "0");
     const toast = mk("div", "run-chip run-toast run-off", hud);
     const cards = mk("div", "run-cards noann", wrap), card = [];
-    for (const i of GATE_LANES) { const b = mk("button", "run-card run-off", cards); b.type = "button"; b.style.setProperty("--c", LANE_COL[i]); b.dataset.lane = i; mk("div", "run-card-in", b); card[i] = b; }
+    for (const i of ALL_LANES) { const b = mk("button", "run-card run-off", cards); b.type = "button"; b.style.setProperty("--c", LANE_COL[i]); b.dataset.lane = i; mk("div", "run-card-in", b); card[i] = b; }
     const big = mk("div", "run-big run-off", wrap), bigT = mk("div", "run-big-t", big), bigS = mk("div", "run-big-s", big);
     const count = mk("div", "run-count run-off", wrap);
     const finger = mk("div", "run-finger run-off", wrap, "👆");
+    const jump = mk("div", "run-jump run-off", wrap); mk("b", "", jump, "⬆️"); mk("span", "", jump, "跳！");
     const flash = mk("div", "run-flash", wrap), fx = mk("div", "run-fx", wrap);
-    D = { wrap, stage, slow, wind, load, progEl, progT, fill, runner, picCard, pic, hud, coins, coinN, toast, cards, card, big, bigT, bigS, count, finger, flash, fx, last: {} };
-    for (const i of GATE_LANES) on(card[i], "pointerdown", e => { e.preventDefault(); e.stopPropagation(); laneTo(i, "card"); });
+    D = { wrap, stage, slow, wind, load, progEl, progT, fill, runner, picCard, pic, hud, coins, coinN, toast, cards, card, big, bigT, bigS, count, finger, jump, bossEl, bossHp, flash, fx, last: {} };
+    for (const i of ALL_LANES) on(card[i], "pointerdown", e => { e.preventDefault(); e.stopPropagation(); laneTo(i, "card"); });
     // 換跑道：左右滑（≥30px 就算，滑著不放可以連換）、點畫面左半／右半、鍵盤 ←→（撿金幣用；答題點卡最直接）
-    on(wrap, "pointerdown", e => { if (e.target.closest("button")) return; ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, swiped: false }; });
+    on(wrap, "pointerdown", e => { if (e.target.closest("button")) return; if (st && st.jw && doJump("tap")) { ptr = null; return; } ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, swiped: false }; });
     on(wrap, "pointermove", e => {
       if (!ptr || e.pointerId !== ptr.id || !st) return;
       const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+      if (!ptr.swiped && -dy >= 34 && -dy > Math.abs(dx) * 1.2) { ptr.swiped = true; doJump("swipe"); return; }   // 上滑＝跳
       if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy) * 0.8) { laneTo(st.lane + Math.sign(dx), "swipe"); ptr.x = e.clientX; ptr.y = e.clientY; ptr.swiped = true; }
     });
     on(window, "pointerup", e => {
@@ -491,7 +542,7 @@ export function createRunGame(root, api) {
       const r = D.wrap.getBoundingClientRect(); laneTo(st.lane + (e.clientX - r.left < r.width / 2 ? -1 : 1), "tap");
     });
     on(window, "pointercancel", () => { ptr = null; });
-    on(window, "keydown", e => { if (!st) return; if (e.key === "ArrowLeft") { laneTo(st.lane - 1, "key"); e.preventDefault(); } else if (e.key === "ArrowRight") { laneTo(st.lane + 1, "key"); e.preventDefault(); } });
+    on(window, "keydown", e => { if (!st || st.ended) return; if (e.key === "ArrowLeft") { laneTo(st.lane - 1, "key"); e.preventDefault(); } else if (e.key === "ArrowRight") { laneTo(st.lane + 1, "key"); e.preventDefault(); } else if (e.key === "ArrowUp" || e.key === " ") { if (STAGE().jump) { doJump("key"); e.preventDefault(); } } });
   }
   function teardown() {
     if (raf) cancelAnimationFrame(raf); raf = 0;
@@ -501,21 +552,26 @@ export function createRunGame(root, api) {
     root.classList.remove("run-root");
     ptr = null;
   }
-  // 卡片對齊左右跑道：算跑道在夥伴那一排的螢幕位置（鏡頭置中時），卡片寬固定、不重疊、不出畫面
-  function layoutCards() {
+  // 卡片放左右下角（第 4 關起中間多一張），大小都一樣：高度固定、寬度照這一題最寬的注音；最寬不會碰到跑在旁邊跑道的夥伴（直向、三張時＝平分畫面寬）。
+  // 字一定縮在卡片裡（12-05：以前最小 40px，三四個字會爆出卡片、手機橫放時卡片還會蓋住夥伴）
+  const gateLanes = () => (STAGE().three ? ALL_LANES : GATE_LANES);
+  function cardH(vm, three) { return three ? clamp(19 * vm, 92, 180) : clamp(20 * vm, 112, 190); }
+  function layoutCards(texts) {
     if (!W || !D) return;
     const r = D.wrap.getBoundingClientRect(); if (!r.width) return;
-    const c0 = D.card[0], cw = c0.offsetWidth || 180;
-    const xs = {}; for (const i of GATE_LANES) { const v = new THREE.Vector3(LANES[i], 0, 0).project(W.camC); xs[i] = (v.x + 1) / 2 * r.width; }
-    const mid = r.width / 2, half = Math.max(cw / 2 + 12, Math.min(mid - 8 - cw / 2, (xs[2] - xs[0]) / 2));
-    D.card[0].style.left = (mid - half - cw / 2).toFixed(1) + "px"; D.card[2].style.left = (mid + half - cw / 2).toFixed(1) + "px";
+    const vm = Math.min(r.width, r.height) / 100, three = !!STAGE().three, h = cardH(vm, three), pad = 2.2 * vm + 2 * Math.max(6, 1.4 * vm);
+    const maxW = three ? (r.width - 8 * vm) / 3 : r.width > r.height ? Math.max(150, W.petEdge - 4 * vm) : (r.width - 8 * vm) / 2;
+    if (texts) D.cardT = texts;
+    const Ms = (D.cardT || []).filter(Boolean).map(measureZ), inH = h - 2.2 * vm - 6;
+    const mw = Math.max(1, ...Ms.map(m => m.w)), mh = Math.max(2.1, ...Ms.map(m => m.h));
+    D.cardFs = Math.floor(Math.min(inH / mh, (maxW - pad) / mw));
+    const w = clamp(D.cardFs * mw + pad, Math.min(maxW, Math.max(three ? 100 : 130, 23 * vm)), maxW);
+    D.cards.style.setProperty("--cw", w.toFixed(1) + "px"); D.cards.style.setProperty("--ch", h.toFixed(1) + "px"); D.wrap.style.setProperty("--fx", (w / 2 + 2 * vm).toFixed(1) + "px");
+    for (const i of ALL_LANES) { const z = D.card[i].querySelector(".run-zy"); if (z) z.style.fontSize = D.cardFs + "px"; }
   }
   function fillCard(i, text) {
-    const b = D.card[i], inn = b.firstChild; inn.textContent = "";
-    if (!text) return;
-    const cw = b.clientWidth || 180, ch = b.clientHeight || 150, M = measureZ(text);
-    const fs = Math.max(40, Math.min(ch * 0.84 / M.h, cw * 0.88 / M.w, ch * 0.62));
-    inn.appendChild(zyEl(text, fs));
+    const inn = D.card[i].firstChild; inn.textContent = "";
+    if (text) inn.appendChild(zyEl(text, D.cardFs || 40));
   }
 
   // ===================== 開局 =====================
@@ -525,8 +581,10 @@ export function createRunGame(root, api) {
     const intro = !!opts.intro;                                // opts.zone 不用了：永遠從第 1 題開始
     const seed = typeof api.seed === "number" ? api.seed : (Math.random() * 4294967296) >>> 0;
     const rnd = rng(seed);
+    const lv = clamp(Math.floor(+opts.lv) || 1, 1, STAGES.length - 1), SG = STAGES[lv];
     const best = safe(api.best) || { score: 0 };
-    st = { my: run, seed, rnd, pa: createPicAsker({ rnd }), intro, best: { score: +best.score || 0, plays: +best.plays || 0 },
+    st = { my: run, seed, rnd, lv, pa: createPicAsker({ rnd, lv, nOpt: () => (SG.three ? 3 : 2) }), intro,
+      hurd: [], items: [], jw: null, jumps: 0, trips: 0, magnet: 0, giant: 0, gk: 0, fly: null, flyY: 0, flights: 0, boss: SG.boss ? { hp: 1, mode: "side", t0: 0, hits: 0 } : null, best: { score: +best.score || 0, plays: +best.plays || 0 },
       phase: "load", clock: 0, dist: 0, v: 0, lane: 1, x: 0, ph: 0, laneMoves: 0,
       passed: 0, right: 0, wrong: 0, crashes: 0, coins: 0, words: [], theme: 0,
       row: null, next: null, firstRow: true, boostUntil: 0, recoverUntil: 0, slowUntil: 0, finishD: 0, hint: false,
@@ -539,7 +597,8 @@ export function createRunGame(root, api) {
       st.phase = "fail"; return Promise.resolve(false);
     }
     D.stage.appendChild(W.renderer.domElement);
-    setTheme(0, true);
+    setTheme(themeOf(0, SG.theme), true); st.zones = 1;
+    D.bossEl.classList.toggle("run-hide", !SG.boss);
     relayout(); hud(true);
     for (let s = 0; s < 2; s++) fillDecor(s);
     last = 0; dprWin = []; dprCool = 0; raf = requestAnimationFrame(frame);
@@ -552,6 +611,7 @@ export function createRunGame(root, api) {
   // 第一次玩：兩張（空白）注音卡＋手指輪流點，夥伴跟著換到左邊、右邊（點卡＝夥伴跑過去）
   function beginIntro() {
     st.phase = "intro"; st.introAt = st.clock;
+    layoutCards([]);
     for (const i of GATE_LANES) { fillCard(i, ""); D.card[i].className = "run-card run-in run-demo"; }
     D.finger.className = "run-finger run-tapcards";
     const demo = k => wait(0.5 + k * 1.2, () => { if (st && st.phase === "intro") { st.lane = k % 2 ? 2 : 0; markCards(); demo(k + 2); } });
@@ -564,17 +624,36 @@ export function createRunGame(root, api) {
     D.count.textContent = "預備"; D.count.className = "run-count run-pop"; play("tp_count");
     wait(0.9, () => { D.count.textContent = "出發！"; D.count.className = "run-count run-pop run-go"; play("tp_launch"); go(); });
     wait(1.7, () => { if (D) D.count.className = "run-count run-off"; });
+    if (st.lv > 1) toast(`${STAGE().ico} ${STAGE().name}`, 3);
   }
-  function go() { st.phase = "run"; planRow(st.dist, 0.6); }
+  const STAGE = () => STAGES[(st && st.lv) || 1];
+  function toast(t, sec) { if (!D) return; D.toast.textContent = t; D.toast.className = "run-chip run-toast run-in"; const k = (st.toastN = (st.toastN | 0) + 1); wait(sec, () => { if (D && st.toastN === k) D.toast.className = "run-chip run-toast run-off"; }); }
+  function go() { st.phase = "run"; if (STAGE().boss) { st.boss.mode = "enter"; st.boss.t0 = st.clock; play("tp_launch"); planRow(st.dist, 1.8); } else planRow(st.dist, 0.6); }
+  // 12-05 櫻木：三個字的題排在最後、秒數卻最少 → 第 2 關起照字數多給（點了卡就衝，會的小孩不會變慢）；第 1 關照舊
+  const LEN_T = { 2: [0, 0.6, 1.8, 2.4], 3: [0, 1.0, 2.5, 3.0] };
+  const lenTime = q => st.lv < 2 ? 0 : LEN_T[STAGE().three ? 3 : 2][clamp(Math.max(...q.options.map(o => o.split(" ").length)) - 1, 0, 3)];
+  const readTime = i => { const [a, b] = STAGE().T; return a + (b - a) * prog(i); };
 
   // ===================== 出題、排門、排金幣 =====================
   // 下一道門：出題 → 讀題秒數（越後面越短；剛連錯多 1 秒；第一次玩的第 1 題再多 1 秒）→ 門放在「路段跑完＋慢動作那段」的位置
   function planRow(fromD, extraSec) {
     const i = st.passed, easy = st.pa.stats().easy > 0, q = st.pa.next(i, GATES);
-    let T = readTime(i) + (easy ? 1 : 0); if (st.firstRow && st.intro) T += 1;
+    let T = readTime(i) + (easy ? 1 : 0) + lenTime(q); if (st.firstRow && st.intro) T += 1;
     const vz = runSpeed(i), va = Math.min(vz, D_MAX / T), Dap = va * T;
-    st.next = { q, i, T, va, D: Dap, d: fromD + vz * (gapTime(i) + extraSec) + Dap, vz, easy };
-    layoutItems(fromD + 2.5, st.next.d - Dap - 1.5);
+    const SG = STAGE(); let start = fromD;
+    if (SG.fly && SG.fly.includes(i) && !st.fly) {               // 火箭：先坐火箭飛一段（不分對錯都有），飛完才是下一道門
+      const a = fromD + vz * 0.9 + 4, b = a + vz * 1.3 * FLY_S; st.fly = { a, b, on: false }; layoutSky(a, b); start = b + 2;
+    }
+    const R0 = st.rnd(), hurdle = SG.jump && i > 0 && start === fromD && (i === 1 || R0 < 0.55), two = hurdle && i > 14 && R0 < 0.2;
+    if (hurdle) extraSec += two ? 4.4 : 3.0;
+    st.next = { q, i, T, va, D: Dap, d: start + vz * (gapTime(i) + extraSec) + Dap, vz, easy };
+    const end = st.next.d - Dap - 1.5;
+    if (hurdle) for (let k = 0; k < (two ? 2 : 1); k++) st.hurd.push({ d: start + vz * (3.6 + k * 1.75), kind: st.rnd() < 0.5 ? "log" : "pud", done: 0 });
+    layoutItems(start + 2.5, end);
+    if (SG.item && !hurdle && i > 1 && start === fromD && st.rnd() < 0.5 && !st.magnet && !st.giant) {   // 磁鐵、變大蘑菇：放在路段前半、金幣上面
+      const l = Math.floor(st.rnd() * 3), d = start + vz * 1.1; st.items.push({ d, x: LANES[l], kind: st.rnd() < 0.5 ? "mag" : "mush", got: 0 });
+      st.coinsArr = st.coinsArr.filter(c => !(Math.abs(c.d - d) < 1.6 && c.x === LANES[l] && !c.y));
+    }
     preImg(q);                                                 // 門還要 2–3 秒才出現：圖先抓
   }
   // 題目大圖：GPT 生的圖（q.img，透明背景）；還沒有、或載不到（404、壞檔）＝退回表情符號（q.pic）。載不到的記著，下次直接用表情符號（不會閃一下破圖）
@@ -599,34 +678,58 @@ export function createRunGame(root, api) {
       for (let k = 0; k < len && cur < b - 0.5; k++) { const l = zig && k >= len / 2 ? (lane + 1) % 3 : lane; st.coinsArr.push({ d: cur, x: LANES[l], got: 0 }); cur += 1.5; }
       lastLane = lane; cur += 2 + R() * 3;
     }
-    if (st.passed >= 10 && b - a > 14 && R() < 0.35) {           // 第 11 道門起偶爾有木箱：撞到只會絆一下（不算答錯）
+    for (const h of st.hurd) {                                  // 木頭前後不放地上的金幣；上面改放一道弧形的金幣（跳過去就吃到）
+      if (h.d < a || h.d > b) continue;
+      st.coinsArr = st.coinsArr.filter(c => c.y || Math.abs(c.d - h.d) > 3.4);
+      for (const x of LANES) for (let k = -1; k <= 1; k++) st.coinsArr.push({ d: h.d + k * 1.3, x, got: 0, y: 1.25 - k * k * 0.35, set: h });
+    }
+    st.coinsArr.sort((p, q) => p.d - q.d);
+    if (st.passed >= 10 && b - a > 14 && !st.hurd.some(h => h.d > a && h.d < b) && R() < 0.35) {           // 第 11 道門起偶爾有木箱：撞到只會絆一下（不算答錯）
       const d = a + 8 + R() * (b - a - 12), l = Math.floor(R() * 3);
       st.coinsArr = st.coinsArr.filter(c => !(Math.abs(c.d - d) < 2.6 && c.x === LANES[l])); st.boxes.push({ d, x: LANES[l], hit: 0 });
     }
+  }
+  // 天上的金幣：一條彎來彎去的金幣路＋兩邊的雲
+  function layoutSky(a, b) {
+    const R = st.rnd; let lane = 1, d = a + 11;
+    while (d < b - 9) { const n = 3 + Math.floor(R() * 2); for (let k = 0; k < n && d < b - 9; k++) { st.coinsArr.push({ d, x: LANES[lane], got: 0, y: FLY_Y, sky: 1 }); d += 1.9; } const to = lane === 1 ? (R() < 0.5 ? 0 : 2) : 1; st.coinsArr.push({ d, x: (LANES[lane] + LANES[to]) / 2, got: 0, y: FLY_Y, sky: 1 }); d += 1.9; lane = to; }
+    for (let c = a + 8, k = 0; c < b + 6; c += 6.5, k++) st.decor.push({ d: c, side: k % 2, x: (k % 2 ? 1 : -1) * (5.6 + R() * 3.5), y: FLY_Y - 2.2 + R() * 2.4, kind: "cloud", ry: 0, s: 1.2 + R() * 0.9, tint: 0, fixed: true });
+    st.decor.sort((p, q) => p.d - q.d); st.coinsArr.sort((p, q) => p.d - q.d);
+  }
+  // ---------- 跳 ----------
+  function doJump(how) {
+    if (!st || !W || paused() || st.phase !== "run" || !STAGE().jump || st.hop || st.fall || (st.fly && st.fly.on)) return false;
+    const h = st.jw; st.jumps++;
+    if (h) { st.v = Math.max(st.v, runSpeed(st.passed) * 0.9);       // 第一次是放慢等他按：按了馬上衝出去，才不會先落地才碰到木頭
+      const tt = Math.max(0.15, (h.d - st.dist) / Math.max(4, runSpeed(st.passed) * 0.9)); h.ok = true; st.hop = { t0: st.clock, dur: clamp(tt * 1.75, 0.65, 1.8), h: 1.35 + tt * 0.35, spin: 0 }; st.jw = null; D.jump.className = "run-jump run-off"; st.jumped = true; }
+    else st.hop = { t0: st.clock, dur: 0.6, h: 1.2, spin: 0 };
+    play("whoosh");
+    return true;
   }
   // 門出現：左右各一道注音門＋中間花叢、上方大圖、下面兩張注音卡、世界慢下來（不念題）
   function spawnRow() {
     const N = st.next; st.next = null;
     const q = N.q, row = { ...N, shownAt: st.clock, gates: [], hedge: null, res: null, go: 0, first: st.firstRow };
     st.firstRow = false;
-    q.options.slice(0, 2).forEach((opt, k) => {
-      const lane = GATE_LANES[k], a = W.arches.find(x => !x.on); if (!a) return;
+    q.options.slice(0, gateLanes().length).forEach((opt, k) => {
+      const lane = gateLanes()[k], a = W.arches.find(x => !x.on); if (!a) return;
       Object.assign(a, { on: true, d: N.d, lane, opt, anim: "rise", t0: st.clock });
       a.mat.color.set(LANE_COL[lane]); a.mat.emissive.set(0x000000); a.smat.color.set(0xffffff); a.g.scale.setScalar(1); a.g.rotation.set(0, 0, 0);
       drawSign(a.cv, opt, LANE_COL[lane]); a.tex.needsUpdate = true; a.g.visible = true;
       row.gates.push({ lane, opt, arch: a });
     });
-    const h = W.hedges.find(x => !x.on); if (h) { Object.assign(h, { on: true, d: N.d, anim: "rise", t0: st.clock }); h.m.visible = true; h.m.rotation.set(0, 0, 0); row.hedge = h; }
-    st.row = row;
+    const h = !STAGE().three && W.hedges.find(x => !x.on); if (h) { Object.assign(h, { on: true, d: N.d, anim: "rise", t0: st.clock }); h.m.visible = true; h.m.rotation.set(0, 0, 0); row.hedge = h; }
+    st.row = row; st.lane = 1;                                 // 撿金幣、跳完停在旁邊也先回中間：每一題都要自己選
+    layoutCards(row.gates.map(g => g.opt));
     for (const g of row.gates) { D.card[g.lane].className = "run-card run-in"; fillCard(g.lane, g.opt); }
     markCards();
-    showPic(q); D.picCard.className = "run-piccard run-pop noann";
+    st.qOn = true; showPic(q); D.picCard.className = "run-piccard run-pop noann";
     if (st.auto) autoPick(row);
     if ((row.first && st.intro) || st.hint) { st.hint = false; D.finger.className = "run-finger run-tapcards"; }
     hud(true);
   }
-  function markCards() { if (!D) return; for (const i of GATE_LANES) D.card[i].classList.toggle("run-here", !!((st.row && !st.row.res || st.phase === "intro") && i === st.lane)); }
-  function hideQ() { if (!D) return; for (const i of GATE_LANES) D.card[i].className = "run-card run-off"; D.picCard.className = "run-piccard run-off noann"; markCards(); }
+  function markCards() { if (!D) return; for (const i of ALL_LANES) D.card[i].classList.toggle("run-here", !!((st.row && !st.row.res || st.phase === "intro") && i === st.lane && !(STAGE().three && st.row && !st.row.chose))); }
+  function hideQ() { if (!D) return; if (st) st.qOn = false; for (const i of ALL_LANES) D.card[i].className = "run-card run-off"; D.picCard.className = "run-piccard run-off noann"; markCards(); }
 
   // ---------- 換跑道（滑、點左右半邊、點卡、鍵盤都走這裡） ----------
   function laneTo(i, how) {
@@ -647,7 +750,7 @@ export function createRunGame(root, api) {
     const rep = st.pa.report(ok);
     safe(api.onAnswer, { ok, q: R.q, got });
     st.passed++;
-    for (const i of GATE_LANES) { const b = D.card[i]; b.classList.remove("run-here"); if (right && i === right.lane) b.classList.add("run-good"); else if (g && i === g.lane) b.classList.add("run-dim"); }
+    for (const i of gateLanes()) { const b = D.card[i]; b.classList.remove("run-here"); if (right && i === right.lane) b.classList.add("run-good"); else if (g && i === g.lane) b.classList.add("run-dim"); }
     if (ok) {
       // 答對：穿過門的瞬間加速衝刺（風線、鏡頭拉寬、彩帶、約 1 秒加速、咻＋叮），念那個詞當確認
       st.right++; play("ok"); play("whoosh");
@@ -656,6 +759,7 @@ export function createRunGame(root, api) {
       st.boostUntil = st.clock + BOOST_S; st.kick = 1;
       D.wind.className = "run-wind"; void D.wind.offsetWidth; D.wind.className = "run-wind run-on";
       sayQ(R.q);
+      if (st.boss) bossHit(false);
       wait(1.0, hideQ);
     } else {
       // 答錯（停在中間＝撞到花叢也算）：往前撲倒、頭上轉圈星星，1.2 秒後爬起來；正確的門亮起來、念正確的詞
@@ -666,6 +770,7 @@ export function createRunGame(root, api) {
       st.fall = { t0: st.clock }; st.recoverUntil = st.clock + FALL_STOP + 2.4;
       const then = !g && st.crashes === 1 ? () => talk(LINES.pick) : rep.easy >= 3 ? () => talk(LINES.easy) : null;   // 第一次撞花叢先教「點卡」
       if (!g) st.hint = true;
+      if (st.boss) { st.boss.mode = "laugh"; st.boss.t0 = st.clock; }
       sayQ(R.q, then);
       wait(FALL_STOP + 0.15, () => { if (st) { archOut(R); hideQ(); } });
     }
@@ -680,12 +785,21 @@ export function createRunGame(root, api) {
     laneTo(1, "auto");                                     // 過了門就跑回中間：下一題一定要自己選左或右（不選＝撞花叢），不能靠上一題的位置矇對（里維 11-01）
     planRow(st.dist, 0);
   }
+  // ---------- 大魔王：答對＝跑到正前方挨一顆星星、彈開、血少一格；答錯＝牠自己也滑一跤（不笑小孩）；終點一定打敗牠 ----------
+  function bossHit(last) {
+    const B = st.boss; B.mode = last ? "final" : "hit"; B.t0 = st.clock; B.hits++;
+    wait(0.35, () => { if (st && st.boss === B) { B.shot = { t0: st.clock, x: st.x }; play("whoosh"); } });
+    wait(0.7, () => {
+      if (!st || st.boss !== B) return; B.shot = null; B.hp = last ? 0 : Math.max(0.08, B.hp - 1 / 22); const big = last || B.hits % 5 === 0; play(big ? "ev_burst" : "pop");
+      burst(0, 1.9, st.dist + BOSS_HIT_D - 1, ["#ffd84d", "#ffffff", "#b78cff", "#ff8fd8"], big ? 80 : 26, last ? 8 : big ? 6.5 : 4.5);
+      D.bossHp.style.width = (B.hp * 100).toFixed(0) + "%"; D.bossEl.classList.remove("run-hurt"); void D.bossEl.offsetWidth; D.bossEl.classList.add("run-hurt");
+    });
+  }
   function themeUp() {
-    const i = themeOf(st.passed); if (i === st.theme) return;
+    const i = themeOf(st.passed, STAGE().theme); if (i === st.theme) return; st.zones++;
     D.flash.className = "run-flash run-soft"; void D.flash.offsetWidth; D.flash.className = "run-flash run-soft run-on";
     wait(0.2, () => { if (st && W) setTheme(i, false); });
-    D.toast.textContent = `${ZONES[i].ico} ${ZONES[i].name}`; D.toast.className = "run-chip run-toast run-in";
-    wait(2.4, () => { if (D) D.toast.className = "run-chip run-toast run-off"; });
+    toast(`${ZONES[i].ico} ${ZONES[i].name}`, 2.4);
     play("select");
   }
   // 門退場：夥伴那條的門往上飛走縮掉（夥伴會從底下過）、其他的沉下去；花叢沉下去
@@ -713,10 +827,11 @@ export function createRunGame(root, api) {
     const pal = [["#ff6b6b", "#ffe36e"], ["#5fb5f7", "#ffffff"], ["#7fdc8c", "#b9a2fc"], ["#ffad5c", "#ff8fd8"]];
     for (let k = 0; k < 5; k++) wait(k * 0.3, () => { if (!st) return; burst((st.rnd() - 0.5) * 7, 3 + st.rnd() * 3, st.dist + 6 + st.rnd() * 5, pal[k % 4], 46, 6.5); if (k % 2 === 0) play("ev_burst"); });
     domConfetti(60);
+    if (st.boss) bossHit(true);
     talk(LINES.finish);
     wait(1.2, () => {
       if (!st) return; st.wave = st.clock;
-      D.bigT.textContent = TEXT.score(st.right); D.bigS.textContent = st.ending.record ? "🎉 " + TEXT.record : "";
+      D.bigT.textContent = TEXT.score(st.right); D.bigS.textContent = st.ending.record ? "🎉 " + TEXT.record : st.boss ? TEXT.boss : "";
       D.big.className = "run-big run-pop"; play(st.ending.record ? "star" : "ding");
     });
     wait(3.2, finish);
@@ -724,7 +839,7 @@ export function createRunGame(root, api) {
   function finish() {
     if (!st || st.ended) return;
     const r = { finished: true, total: GATES, right: st.right, wrong: st.wrong, score: st.right, ms: Math.round(st.clock * 1000), coins: st.coins, words: st.words.slice(),
-      zone: st.theme, zonesCleared: st.theme + 1, record: !!(st.ending && st.ending.record) };
+      lv: st.lv, jumps: st.jumps, zone: st.zones - 1, zonesCleared: st.zones, record: !!(st.ending && st.ending.record) };
     st.ended = r;
     safe(api.onEnd, r);
   }
@@ -762,9 +877,12 @@ export function createRunGame(root, api) {
     else if (falling) target = 0;
     else if (st.row && !st.row.res) {
       const R = st.row, rem = R.d - HIT - st.dist, left = R.shownAt + R.T - st.clock;
+      if (STAGE().three && !R.chose && !R.nag && left < R.T * 0.4) { R.nag = true; D.finger.className = "run-finger run-tapcards"; }   // 三道門沒有花叢擋著：讀了六成時間還沒點＝手指提醒點卡
       target = R.go && st.clock >= R.go ? vz : left > 0.05 ? Math.min(vz, Math.max(0, rem) / left) : vz; up = 40;
       if (R.go && st.clock >= R.go && !R.zoom) { R.zoom = true; if (st.v < vz * 0.8) play("whoosh"); }   // 慢動作放開：咻一聲衝出去
-    } else if (st.clock < st.boostUntil) { target = vz * BOOST_K; up = 30; }
+    } else if (st.fly && st.fly.on) { target = vz * 1.3; up = 14; }
+    else if (st.jw && !st.jumped && st.clock - st.jwAt < 4) { target = Math.max(1.2, vz * 0.22); up = 40; }   // 這一局第一次遇到木頭：放慢等小孩按「跳！」（最多 4 秒）
+    else if (st.clock < st.boostUntil) { target = vz * BOOST_K; up = 30; }
     else target = st.clock < st.slowUntil ? vz * 0.5 : vz;
     if (st.clock < st.recoverUntil && !falling && !(st.row && !st.row.res)) up = 4;            // 跌倒爬起來：慢慢追回
     const acc = target < st.v ? (st.phase === "end" ? 5 : falling ? 45 : 30) : up;
@@ -773,6 +891,7 @@ export function createRunGame(root, api) {
     // 夥伴左右（0.2 秒內滑到）
     st.x += (LANES[st.lane] - st.x) * Math.min(1, h * 16);
     if (st.phase !== "run") return;
+    stepExtra(h);
     // 門：出現、撞上；終點線
     if (!st.row && st.next && st.next.d - st.dist <= st.next.D + 0.01) spawnRow();
     if (st.row && !st.row.res && st.row.d - st.dist <= HIT) resolve();
@@ -780,14 +899,53 @@ export function createRunGame(root, api) {
     if (st.auto) autoStep();
     // 撿金幣、撞木箱
     const py = petY();
-    for (const c of st.coinsArr) if (!c.got && Math.abs(c.d - st.dist) < 0.6 && Math.abs(c.x - st.x) < 0.95 && py < 1.4) { c.got = st.clock; st.coins++; coinSfx(); }
-    for (const b of st.boxes) if (!b.hit && Math.abs(b.d - st.dist) < 0.65 && Math.abs(b.x - st.x) < 1.05 && py < 0.6 && !st.fall) {
+    const cw = st.magnet > 0 ? 9 : st.giant > 0 ? 1.9 : 0.95, cr = st.magnet > 0 ? 2.6 : 0.6;   // 磁鐵：三條跑道的金幣都飛過來；變大：吃得比較寬
+    for (const c of st.coinsArr) if (!c.got && Math.abs(c.d - st.dist) < cr && Math.abs(c.x - st.x) < cw && (c.sky ? st.flyY > FLY_Y * 0.7 : st.flyY < 1 && (c.y ? py > 0.35 || st.giant > 0 : py < 1.4))) {
+      if (c.set && !c.set.ok && !st.giant) continue;             // 木頭上面的金幣：有跳才吃得到
+      c.got = st.clock; st.coins++; coinSfx();
+      if (c.set) for (const o of st.coinsArr) if (o.set === c.set && !o.got && Math.abs(o.d - c.d) < 0.1 && o !== c && !st.magnet) o.skip = 1;   // 同一排只吃自己那條跑道
+    }
+    for (const b of st.boxes) if (!b.hit && Math.abs(b.d - st.dist) < 0.65 && Math.abs(b.x - st.x) < 1.05 && py < 0.6 && !st.fall && !(st.fly && st.fly.on)) {
+      if (st.giant > 0) { b.hit = st.clock; play("pop"); burst(b.x, 0.8, b.d, ["#d79a5c", "#b3743d", "#f0c48a"], 24, 5); continue; }   // 變大：直接撞碎
       b.hit = st.clock; st.stum = { t0: st.clock, dur: 0.6 }; st.slowUntil = st.clock + 0.6; play("pop");
       burst(b.x, 0.6, b.d, ["#d79a5c", "#b3743d", "#f0c48a"], 18, 3.5);
     }
     // 收掉後面的
     if (st.coinsArr.length && st.coinsArr[0].d < st.dist - BEHIND) st.coinsArr = st.coinsArr.filter(c => c.d >= st.dist - BEHIND && !(c.got && st.clock - c.got > 0.4));
     if (st.boxes.length) st.boxes = st.boxes.filter(c => c.d >= st.dist - BEHIND);
+  }
+  // 12-05 木頭水坑、道具、火箭
+  function stepExtra(h) {
+    const reading = st.row && !st.row.res, SG = STAGE(); if (!SG.jump) return;
+    // 木頭：快到了就跳出「跳！」；到了沒跳＝絆一下（變大時直接撞碎）
+    let jw = null;
+    for (const o of st.hurd) {
+      if (o.done) continue; const rel = o.d - st.dist;
+      if (rel < 0.35) {
+        o.done = st.clock;
+        if (st.giant > 0) { play("pop"); o.smash = 1; burst(st.x, 0.7, o.d, o.kind === "log" ? ["#a9713f", "#f0cf9a", "#7d4f28"] : ["#49b4f5", "#ffffff", "#8fd8ff"], 34, 5.5); }
+        else if (o.ok || petY() > 0.5) { o.ok = true; st.cleared = (st.cleared | 0) + 1; play("ding"); burst(st.x, 1.2, o.d, ["#ffe066", "#ffffff", "#7fdc8c"], 14, 3); }
+        else { st.trips++; st.stum = { t0: st.clock, dur: 0.7 }; st.slowUntil = st.clock + 0.7; play("pop"); burst(st.x, 0.4, o.d, o.kind === "log" ? ["#a9713f", "#f0cf9a"] : ["#49b4f5", "#ffffff", "#8fd8ff"], 24, 4); }
+      } else if (!jw && !o.ok && rel < JUMP_WIN * Math.max(5, runSpeed(st.passed))) jw = o;
+    }
+    if (st.qOn || st.hop || st.fall || st.giant > 0 || (st.fly && st.fly.on) || st.phase !== "run") jw = null;
+    if (jw !== st.jw) { st.jw = jw; if (jw) { st.jwAt = st.clock; play("select"); } D.jump.className = "run-jump " + (jw ? "run-in" : "run-off") + (jw && !st.jumped ? " run-teach" : ""); }
+    if (st.hurd.length && st.hurd[0].d < st.dist - BEHIND) st.hurd = st.hurd.filter(o => o.d >= st.dist - BEHIND);
+    // 道具
+    for (const o of st.items) if (!o.got && Math.abs(o.d - st.dist) < 0.8 && Math.abs(o.x - st.x) < 1.2) {
+      o.got = st.clock; play("star"); burst(o.x, 1.0, o.d, ["#ffffff", "#ffe066", "#ff8fd8", "#7fe0ff"], 26, 4.5);
+      if (o.kind === "mag") st.magnet = ITEM_S; else { st.giant = ITEM_S; play("ev_burst"); }
+    }
+    if (st.items.length && st.items[0].d < st.dist - BEHIND) st.items = st.items.filter(o => o.d >= st.dist - BEHIND);
+    if (!reading) { st.magnet = Math.max(0, st.magnet - h); st.giant = Math.max(0, st.giant - h); }
+    // 火箭：跑到它那裡就坐上去（哪條跑道都會坐到）
+    const F = st.fly;
+    if (F) {
+      if (!F.on && st.dist >= F.a) { F.on = true; st.flights++; play("tp_launch"); st.kick = 1; st.hop = null; st.stum = null; burst(st.x, 0.8, F.a, ["#ffffff", "#ffd23f", "#ff8a2a"], 40, 5.5); }
+      const up = clamp((st.dist - F.a) / 12, 0, 1), dn = clamp((F.b - st.dist) / 12, 0, 1), k = Math.min(up, dn);
+      st.flyY = F.on ? FLY_Y * k * k * (3 - 2 * k) : 0;
+      if (F.on && st.dist >= F.b) { st.fly = null; st.flyY = 0; play("whoosh"); burst(st.x, 0.3, st.dist, ["#ffffff", "#e8eef8"], 20, 3.5); }
+    }
   }
   let coinAt = 0;
   function coinSfx() { const t = performance.now(); if (t - coinAt > 70) { coinAt = t; play("coin"); } }
@@ -831,21 +989,23 @@ export function createRunGame(root, api) {
       if (it.d > st.dist + VIEW) continue;
       const o = kindMesh(it.kind); if (o.n >= 24) continue;
       const s = it.s * (o.spec.s || 1);
-      setI(o.im, o.n, it.x, 0, z(it.d), it.ry, s);
+      setI(o.im, o.n, it.x, it.y || 0, z(it.d), it.ry, s);
       if (o.spec.tint) o.im.setColorAt(o.n, _col.set(o.spec.tint[it.tint % o.spec.tint.length]));
-      o.n++; shadow(it.x, it.d, o.spec.r * s);
+      o.n++; if (!it.y) shadow(it.x, it.d, o.spec.r * s);
     }
     for (const o of W_.res.kinds.values()) { o.im.count = o.n; o.im.visible = o.n > 0; o.im.instanceMatrix.needsUpdate = true; if (o.im.instanceColor) o.im.instanceColor.needsUpdate = true; }
     // 金幣、木箱
     n = 0; const ci = W_.coinIM;
     for (const c of st.coinsArr) {
-      if (c.d > st.dist + 48 || n >= 220) continue;            // 再遠就在霧裡、只剩幾個像素：不畫
-      if (c.got) { const u = (t - c.got) / 0.3; if (u >= 1) continue; setI(ci, n++, c.x, 0.65 + u * 1.4, z(c.d), t * 9, 1 + u * 0.3 - u * u * 1.2); continue; }
-      setI(ci, n++, c.x, 0.62 + Math.sin(t * 3 + c.d) * 0.07, z(c.d), t * 3.2 + c.d * 0.4); shadow(c.x, c.d, 0.3);
+      if (c.d > st.dist + 48 || n >= 220 || c.skip) continue;            // 再遠就在霧裡、只剩幾個像素：不畫
+      const cy = c.sky ? FLY_Y + 0.5 : c.y || 0;
+      if (c.got) { const u = (t - c.got) / 0.3; if (u >= 1) continue; const far = Math.abs(c.x - st.x) > 1.2 ? u : 0; setI(ci, n++, c.x + (st.x - c.x) * far, (cy || 0.65) + u * 1.4, z(c.d + (st.dist - c.d) * far), t * 9, 1 + u * 0.3 - u * u * 1.2); continue; }   // 被磁鐵吸的：飛向夥伴
+      setI(ci, n++, c.x, (cy || 0.62) + Math.sin(t * 3 + c.d) * 0.07, z(c.d), t * 3.2 + c.d * 0.4); if (!c.sky) shadow(c.x, c.d, 0.3);
     }
     ci.count = n; ci.instanceMatrix.needsUpdate = true;
     n = 0; for (const b of st.boxes) { if (b.d > st.dist + VIEW - 4) continue; const u = b.hit ? (t - b.hit) / 0.25 : 0; if (u >= 1) continue; setI(W_.boxIM, n++, b.x, 0.5, z(b.d), 0.15, 1 - u * 0.8); shadow(b.x, b.d, 0.75); }
     W_.boxIM.count = n; W_.boxIM.instanceMatrix.needsUpdate = true;
+    drawExtra(t, z, shadow);
     // 門與花叢
     for (const a of W_.arches) {
       if (!a.on) continue;
@@ -857,7 +1017,7 @@ export function createRunGame(root, api) {
       else if (a.anim === "fly") { const k = Math.min(1, u / 0.3), e = 1 - (1 - k) * (1 - k); y = 3.4 * e; s = (1 + 0.3 * Math.sin(k * Math.PI)) * (1 - e); gone = k >= 1; }
       else if (a.anim === "sink") { const k = Math.min(1, u / 0.3), e = 1 - (1 - k) * (1 - k); y = -5 * e; s = 1 - 0.35 * e; gone = k >= 1; }
       if (gone || a.d < st.dist - BEHIND) { a.on = false; a.g.visible = false; continue; }
-      a.g.position.set(LANES[a.lane], y, z(a.d)); a.g.scale.setScalar(Math.max(0.001, s));
+      a.g.position.set(LANES[a.lane], y, z(a.d)); a.g.scale.setScalar(Math.max(0.001, s) * (STAGE().three ? 1 : 1.2));
       if (y > -1.5) shadow(LANES[a.lane], a.d, 1.25 * Math.max(0.2, s), 1.0);
     }
     for (const h of W_.hedges) {
@@ -883,16 +1043,50 @@ export function createRunGame(root, api) {
     const lookOn = st.fall && t - st.fall.t0 < FALL_STOP + 0.15 ? 1 : 0;
     st.look += (lookOn - st.look) * Math.min(1, gdt * 5);
     const C = W_.camBase, lk = st.look * st.look * (3 - 2 * st.look);
-    if (C) { const cx = st.x * 0.32 * (1 - lk); W_.cam.position.set(cx, C.y + 1.6 * lk, C.z + 4.2 * lk); W_.cam.lookAt(st.x * 0.18 * (1 - lk), C.ly + 1.1 * lk, C.lz); const f = C.fov + st.kick * 8; if (Math.abs(W_.cam.fov - f) > 0.01) { W_.cam.fov = f; W_.cam.updateProjectionMatrix(); } }
+    if (C) { const cx = st.x * CAM_X * (1 - lk), fy = st.flyY * 0.94; W_.cam.position.set(cx, C.y + 1.6 * lk + fy, C.z + 4.2 * lk); W_.cam.lookAt(st.x * CAM_L * (1 - lk), C.ly + 1.1 * lk + fy, C.lz); const f = C.fov + st.kick * 8; if (Math.abs(W_.cam.fov - f) > 0.01) { W_.cam.fov = f; W_.cam.updateProjectionMatrix(); } }
     hud();
+  }
+  // 12-05 木頭、水坑、道具泡泡、停在路上的火箭、大魔王、丟出去的星星
+  function drawExtra(t, z, shadow) {
+    const W_ = W, put = (im, k) => { im.count = k; im.visible = k > 0; im.instanceMatrix.needsUpdate = true; };
+    let a = 0, b = 0, m = 0, u2 = 0, q = 0;
+    for (const o of st.hurd) { if (o.smash || o.d > st.dist + VIEW - 4) continue; if (o.kind === "log") { if (a < 6) setI(W_.logIM, a++, 0, 0, z(o.d)); for (const x of [-2.4, 0, 2.4]) shadow(x, o.d, 0.8, 1.7); } else if (b < 6) setI(W_.pudIM, b++, 0, 0, z(o.d)); }
+    for (const o of st.items) {
+      if (o.d > st.dist + VIEW - 4) continue; const u = o.got ? (t - o.got) / 0.3 : 0; if (u >= 1 || q >= 6) continue;
+      const y = 1.0 + Math.sin(t * 2.6 + o.d) * 0.12, s = 1 + u * 0.8; setI(W_.bubIM, q++, o.x, y, z(o.d), 0, s * (1 - u * 0.2));
+      if (o.kind === "mag") setI(W_.magIM, m++, o.x, y, z(o.d), Math.sin(t * 1.8) * 0.6, 1.15 * (1 - u)); else setI(W_.mushIM, u2++, o.x, y, z(o.d), t * 1.6, 1.1 * (1 - u));
+      shadow(o.x, o.d, 0.6);
+    }
+    put(W_.logIM, a); put(W_.pudIM, b); put(W_.magIM, m); put(W_.mushIM, u2); put(W_.bubIM, q);
+    const F = st.fly; W_.rkWait.visible = !!F && !F.on && F.a < st.dist + VIEW - 4;
+    if (W_.rkWait.visible) { W_.rkWait.position.set(0, 0.25 + Math.abs(Math.sin(t * 5)) * 0.18, z(F.a)); W_.rkWait.rotation.z = Math.sin(t * 9) * 0.05; W_.rkWait.scale.setScalar(1.25); shadow(0, F.a, 1.2); }
+    // 大魔王：平常在左邊路旁跟著跑（不擋門上的注音），挨打、登場、終點才到路中間
+    const B = st.boss; W_.boss.visible = !!B && st.phase !== "load" && st.phase !== "count" && st.phase !== "ready";
+    W_.shot.visible = !!(B && B.shot);
+    if (!W_.boss.visible) return;
+    const u = t - B.t0, SX = -(ROAD_HALF + 3.6), e = k => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+    let x = SX, d = 15, y = Math.abs(Math.sin(t * 5)) * 0.35, s = 0.95, ry = 0.35, rz = 0, sq = 1, hot = 0;
+    if (B.mode === "enter") { const k = e((u - 1.6) / 0.8); x = SX * k; d = 12 + 3 * k; y = u < 0.5 ? 7 * (1 - u / 0.5) : y; s = 1.25 - 0.3 * k; ry = 0.35 * k; if (u > 2.4) B.mode = "side"; }
+    else if (B.mode === "hit" || B.mode === "final") {
+      const k = e(u / 0.35), back = B.mode === "hit" ? e((u - 1.15) / 0.5) : 0, w = k * (1 - back); x = SX * (1 - w); d = 15 + (BOSS_HIT_D - 15) * w; ry = 0.35 * (1 - w); s = 0.95 + 0.15 * w;
+      if (u > 0.7) { const v = u - 0.7; hot = Math.max(0, 1 - v / 0.4); sq = 1 - 0.35 * Math.max(0, 1 - v / 0.25); rz = Math.sin(v * 22) * 0.25 * Math.max(0, 1 - v / 0.6); if (B.mode === "final") { ry = v * 9; y = v * v * 9; s = Math.max(0.001, 1.1 * (1 - v / 1.5)); } }
+      if (B.mode === "hit" && u > 1.7) B.mode = "side";
+      if (B.mode === "final" && u > 2.2) { W_.boss.visible = false; return; }
+    } else if (B.mode === "laugh") { const k = e(u / 0.3) * (1 - e((u - 0.95) / 0.4)); rz = -1.35 * k; y = 0.25 * k + 0.5 * Math.sin(clamp(u / 0.3, 0, 1) * Math.PI); if (u > 1.5) B.mode = "side"; }
+    W_.boss.position.set(x, y, z(st.dist + d)); W_.boss.rotation.y = ry; W_.boss.scale.setScalar(s); W_.bossIn.rotation.z = rz; W_.bossIn.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    W_.bossMat.emissive.setRGB(0.1 + hot * 0.8, 0.07 + hot * 0.5, 0.16 + hot * 0.3);
+    if (y < 2) shadow(x, st.dist + d, 1.3 * s);
+    if (B.shot) { const k = clamp((t - B.shot.t0) / 0.35, 0, 1); W_.shot.position.set(B.shot.x * (1 - k), 1.1 + 0.9 * k + Math.sin(k * Math.PI) * 1.1, z(st.dist + 0.6 + (BOSS_HIT_D - 1.6) * k)); W_.shot.rotation.z = t * 14; W_.shot.scale.setScalar(1.2 + 0.5 * k); }
   }
   function drawPet(gdt, shadow) {
     const P = W.pet, t = st.clock;
     const running = st.v > 0.4;
     st.ph += gdt * (st.phase === "intro" ? 9 : 2.2 + st.v * 1.15);
-    const ride = st.theme === 3 ? "board" : st.theme === 4 ? "cart" : "";
+    const flying = !!(st.fly && st.fly.on), ride = flying ? "rocket" : st.theme === 3 ? "board" : st.theme === 4 ? "cart" : "";
     let y = 0, pitch = 0, roll = 0, yaw = 0, sq = 1, dz = false;
-    if (ride === "cart") { y = 0.42 + (running ? Math.abs(Math.sin(st.ph * 1.4)) * 0.03 : 0); pitch = running ? Math.sin(st.ph) * 0.02 : 0; }
+    W.board.visible = ride === "board"; W.cart.visible = ride === "cart"; W.rocket.visible = flying;
+    if (flying) { y = 0.78 + Math.sin(t * 6) * 0.05; const F = st.fly; pitch = (st.dist < F.a + 12 ? 0.22 : st.dist > F.b - 12 ? -0.2 : 0); W.flame.scale.set(1, 1, 0.8 + Math.abs(Math.sin(t * 31)) * 0.5); }
+    else if (ride === "cart") { y = 0.42 + (running ? Math.abs(Math.sin(st.ph * 1.4)) * 0.03 : 0); pitch = running ? Math.sin(st.ph) * 0.02 : 0; }
     else if (ride === "board") { y = 0.1; roll = running ? Math.sin(st.ph * 0.35) * 0.12 : 0; }
     else if (running || st.phase === "intro") { y = Math.abs(Math.sin(st.ph)) * 0.16; pitch = Math.sin(st.ph * 2) * 0.06; sq = 1 - 0.05 * Math.cos(st.ph * 2); }
     if (t < st.boostUntil) pitch -= 0.14;                      // 衝刺：身體往前傾
@@ -907,12 +1101,14 @@ export function createRunGame(root, api) {
     }
     roll += clamp((LANES[st.lane] - st.x) * -0.16, -0.38, 0.38);
     if (st.wave) { const u = clamp((t - st.wave) / 0.5, 0, 1); yaw = Math.PI * u; roll = u >= 1 ? Math.sin((t - st.wave) * 9) * 0.22 : 0; y = u >= 1 ? Math.abs(Math.sin((t - st.wave) * 4.5)) * 0.18 : 0; pitch = 0; }   // 終點：回頭揮手（整隻左右晃＋小跳）
-    P.holder.position.set(st.x, 0, 0); W.petLight.position.x = st.x;
+    P.holder.position.set(st.x, st.flyY, 0); W.petLight.position.x = st.x;
+    const big = st.giant > 0 && (st.giant > 1.5 || Math.sin(st.giant * 22) > 0) ? 1 : 0; st.gk += (big - st.gk) * Math.min(1, gdt * 9); P.tilt.scale.setScalar(1 + 0.75 * st.gk);   // 快變回來時一大一小閃
+    W.magOn.visible = st.magnet > 0 && (st.magnet > 1.5 || Math.sin(st.magnet * 22) > 0); if (W.magOn.visible) { W.magOn.position.set(0, 1.6 + 1.1 * st.gk + y * 0.6 + Math.sin(t * 4) * 0.06, 0); W.magOn.rotation.y = Math.sin(t * 3) * 0.5; W.magOn.rotation.x = Math.PI; }
     P.tilt.rotation.set(pitch, 0, roll);
     P.body.position.y = y; P.body.rotation.y = yaw; P.body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
-    P.ride.position.y = ride === "board" ? y - 0.1 : ride === "cart" ? y - 0.42 : 0;
+    P.ride.position.y = ride === "board" ? y - 0.1 : ride === "cart" ? y - 0.42 : flying ? y - 0.78 : 0;
     W.dizzy.visible = dz; if (dz) { W.dizzy.rotation.y = t * 7; W.dizzy.position.set(0, 0.62, -0.75); }
-    shadow(st.x, st.dist, 0.55 * (1 - Math.min(0.5, y * 0.25)), 1);
+    shadow(st.x, st.dist, 0.55 * (1 + 0.75 * st.gk) * (1 - Math.min(0.5, (y + st.flyY) * 0.25)), 1);
   }
   // HUD（數字變了才寫 DOM）
   function hud(force) {
@@ -935,6 +1131,7 @@ export function createRunGame(root, api) {
   function autoStep() {
     const A = st.auto;
     if (st.row && !st.row.res) { if (A.want != null && st.clock >= A.at) { laneTo(A.want, "card"); A.want = null; } return; }
+    if (st.jw && st.jumps < 999 && A.rnd() < 0.08) { doJump("auto"); return; }
     const b = st.boxes.find(o => !o.hit && o.d > st.dist + 1 && o.d < st.dist + 10 && Math.abs(o.x - LANES[st.lane]) < 0.1);
     if (b) laneTo(st.lane === 1 ? (A.rnd() < 0.5 ? 0 : 2) : 1, "key");
   }
@@ -945,12 +1142,18 @@ export function createRunGame(root, api) {
     const r = D.wrap.getBoundingClientRect(), w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
     W.size = [r.width, r.height]; W.renderer.setSize(w, h, false);
     const asp = w / h, portrait = asp < 1;
-    // 夥伴要在下面注音卡的上方（卡大約佔畫面下方 20%）；直向畫面比較窄 → 鏡頭往後、往上，三條跑道才放得下
-    const C = portrait ? { fov: 64, y: 4.7, z: 9.6, ly: -0.6, lz: -9 } : { fov: 54, y: 3.6, z: 6.6, ly: -0.55, lz: -9 };
+    // 鏡頭用算的（12-05）：地平線 hz 放在大圖的下緣下面一點（遠處的門才不會躲在大圖後面），夥伴的腳 ft 在注音卡上緣的上面（直向、三張卡）或畫面下方（橫向兩張卡在左右角落，中間是空的）
+    const vm = Math.min(w, h) / 100, three = !!STAGE().three, fov = portrait ? 64 : 54, zc = portrait ? 9.4 : 7.6, T = 2 * Math.tan(fov * Math.PI / 360);
+    const picB = (portrait ? 41 : 27) * vm / h, cardT = 1 - (cardH(vm, three) + 2.6 * vm) / h;
+    const hz = clamp(picB + 0.075, 0.3, 0.4), ft = portrait || three ? Math.min(0.82, cardT - (three ? 0.05 : 0.02)) : 0.83;
+    const pitch = Math.atan((0.5 - hz) * T), y = zc * Math.tan(pitch + Math.atan((ft - 0.5) * T));
+    const C = { fov, y, z: zc, ly: y - Math.tan(pitch) * (zc + 9), lz: -9 };
     W.camBase = C; W.cam.aspect = asp; W.cam.fov = C.fov; W.cam.position.set(0, C.y, C.z); W.cam.lookAt(0, C.ly, C.lz); W.cam.updateProjectionMatrix();
     W.camC = W.cam.clone(); W.camC.updateMatrixWorld(); W.camC.updateProjectionMatrix();
+    // 夥伴跑在右邊跑道時，身體外側離畫面右邊多遠（橫向兩張卡的寬度上限）
+    const c2 = W.cam.clone(); c2.position.x = LANE * CAM_X; c2.lookAt(LANE * CAM_L, C.ly, C.lz); c2.updateMatrixWorld();
+    W.petEdge = (1 - (new THREE.Vector3(LANE + 0.6, 0.4, 0).project(c2).x + 1) / 2) * r.width;
     layoutCards();
-    if (st && st.row && !st.row.res) for (const g of st.row.gates) fillCard(g.lane, g.opt);
   }
 
   // ===================== 停止 =====================
@@ -972,6 +1175,8 @@ export function createRunGame(root, api) {
       boost: t < st.boostUntil, fall: !!st.fall, recovering: t < st.recoverUntil, easy: st.pa.stats().easy, level: st.pa.stats().level,
       row: R ? { i: R.i, answer: R.q.answer, options: R.q.options.slice(), pic: R.q.pic, say: R.q.say, tier: R.q.tier, T: R.T, easy: R.easy, shownAt: R.shownAt, rel: +(R.d - st.dist).toFixed(2), lanes: R.gates.map(g => g.lane), chose: R.chose || null, go: R.go || null } : null,
       next: st.next ? { i: st.next.i, rel: +(st.next.d - st.dist).toFixed(2), D: st.next.D, T: st.next.T, img: picUrl(st.next.q) } : null,
+      lv: st.lv, jw: st.jw ? +(st.jw.d - st.dist).toFixed(2) : null, jumps: st.jumps, trips: st.trips, cleared: st.cleared | 0, hurd: st.hurd.filter(o => !o.done).map(o => +(o.d - st.dist).toFixed(1)), magnet: +st.magnet.toFixed(2), giant: +st.giant.toFixed(2),
+      items: st.items.filter(o => !o.got).map(o => ({ kind: o.kind, rel: +(o.d - st.dist).toFixed(1) })), fly: st.fly ? { on: st.fly.on, rel: +(st.fly.a - st.dist).toFixed(1) } : null, flyY: +st.flyY.toFixed(2), flights: st.flights, boss: st.boss ? { hp: +st.boss.hp.toFixed(2), mode: st.boss.mode, hits: st.boss.hits } : null,
       finish: st.finishD ? +(st.finishD - st.dist).toFixed(2) : null, pet: W && W.pet ? { temp: W.pet.temp, url: W.pet.url || null } : null,
       spoken: st.spoken.slice(-12), ended: st.ended, ending: !!st.ending, dpr: W ? W.dpr : 0 };
   }
@@ -981,22 +1186,28 @@ export function createRunGame(root, api) {
     answer(ok) {
       if (!st || st.phase !== "run") return null;
       if (st.fall) st.fall.t0 = st.clock - FALL_STOP;            // 跌倒還沒爬起來：直接算爬起來了
+      st.fly = null; st.flyY = 0; st.hurd = []; st.jw = null; D.jump.className = "run-jump run-off";
       if (!st.row) { if (!st.next) return null; st.dist = st.next.d - st.next.D; spawnRow(); }
       const R = st.row, right = R.gates.find(g => g.opt === R.q.answer), wrong = R.gates.find(g => g !== right);
-      const lane = ok === "mid" ? 1 : (ok || !wrong ? right : wrong).lane;
+      const lane = ok === "mid" ? 1 : (ok || !wrong ? right : wrong).lane; if (st.row) R.chose = st.clock;
       st.lane = lane; st.x = LANES[lane]; st.dist = R.d - HIT - 0.001;
       return lane;
     },
     setGate(i) {                                              // 直接跳到第 i 道門（0 起算；風景跟著換）
       if (!st || !W || st.phase !== "run") return; i = clamp(i | 0, 0, GATES - 1);
       if (st.row) { archOut(st.row); st.row = null; } hideQ();
-      st.passed = i; setTheme(themeOf(i), true); st.next = null; planRow(st.dist, 0.4); hud(true);
+      st.fly = null; st.flyY = 0; st.hurd = []; st.items = []; st.coinsArr = [];
+      st.passed = i; setTheme(themeOf(i, STAGE().theme), true); st.zones = 1 + Math.floor(Math.min(i, GATES - 1) / PER_THEME); st.next = null; planRow(st.dist, 0.4); hud(true);
     },
-    lane: i => laneTo(i, "card"), move: d => st && laneTo(st.lane + d, "key"),
+    lane: i => laneTo(i, "card"), move: d => st && laneTo(st.lane + d, "key"), jump: () => doJump("test"),
+    give(k) { if (st) { if (k === "mag") st.magnet = ITEM_S; else st.giant = ITEM_S; } },
+    // 門上招牌、夥伴在螢幕上的框（測有沒有被大圖、注音卡擋住）
+    boxes() { if (!st || !W) return null; const r = D.wrap.getBoundingClientRect(), box = (pts) => { const v = pts.map(p => new THREE.Vector3(...p).project(W.cam)); const X = v.map(p => (p.x + 1) / 2 * r.width), Y = v.map(p => (1 - p.y) / 2 * r.height); return { l: Math.min(...X), r: Math.max(...X), t: Math.min(...Y), b: Math.max(...Y) }; };
+      const x = st.x, h = PET_H; return { signs: st.row ? st.row.gates.map(g => { const z = -(st.row.d - st.dist), X = LANES[g.lane]; return { lane: g.lane, ...box([[X - 1.18, SIGN_Y - 1.06, z], [X + 1.18, SIGN_Y + 1.06, z], [X - 1.18, SIGN_Y + 1.06, z], [X + 1.18, SIGN_Y - 1.06, z]]) }; }) : [], pet: box([[x - 0.45, 0, 0], [x + 0.45, 0, 0], [x - 0.45, h, 0], [x + 0.45, h, 0]]), rel: st.row ? st.row.d - st.dist : null }; },
     auto(p, think = [1.2, 2.6]) { if (!st) return; st.auto = p == null ? null : { p, think, rnd: rng((st.seed ^ 0x9e3779b9) >>> 0), want: null, at: 0 }; if (st.auto && st.row && !st.row.res) autoPick(st.row); },
     stats: () => ({ ...RUN_CTX }),
     world: () => W && { calls: W.renderer.info.render.calls, tris: W.renderer.info.render.triangles, geos: W.renderer.info.memory.geometries, texs: W.renderer.info.memory.textures },
-    cards: () => D ? GATE_LANES.map(i => { const b = D.card[i]; return { lane: i, on: !b.classList.contains("run-off"), text: b.textContent, rect: b.getBoundingClientRect().toJSON(), fs: parseFloat((b.querySelector(".run-zy") || { style: {} }).style.fontSize) || 0 }; }) : null,
+    cards: () => D ? gateLanes().map(i => { const b = D.card[i]; return { lane: i, on: !b.classList.contains("run-off"), text: b.textContent, rect: b.getBoundingClientRect().toJSON(), fs: parseFloat((b.querySelector(".run-zy") || { style: {} }).style.fontSize) || 0 }; }) : null,
     pic: () => { if (!D) return null; const im = D.pic.querySelector("img");
       return { on: !D.picCard.classList.contains("run-off"), text: D.pic.textContent, img: im ? im.getAttribute("src") : null, imgW: im ? im.naturalWidth : 0, imgRect: im ? im.getBoundingClientRect().toJSON() : null,
         rect: D.picCard.getBoundingClientRect().toJSON(), fs: parseFloat(getComputedStyle(D.pic).fontSize) }; },

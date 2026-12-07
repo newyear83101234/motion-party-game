@@ -1,4 +1,4 @@
-// ChatGPT 網頁生圖（常駐 Chrome 9222）：node gpt.js <jobs.json> [對話網址]
+// ChatGPT 網頁生圖（生圖專用 Chrome 9229）：node gpt.js <jobs.json> [對話網址]
 // jobs.json：[{ id, prompt, ref? }]；一個對話依序生，圖存 gpt/<id>.png；自己開新視窗、只關自己開的分頁
 const path = require("path"), fs = require("fs");
 const G = require("child_process").execSync("npm root -g").toString().trim();
@@ -24,7 +24,10 @@ async function upload(p, file) {
   await pick.setInputFiles(file); await sleep(6000);
 }
 async function typeSend(p, text) {
-  await p.click(ED); await p.keyboard.insertText(text); await sleep(800);
+  await p.click(ED); await p.keyboard.press("Control+A"); await p.keyboard.press("Delete"); await sleep(400);   // 12-05 別的對話的草稿會殘留在輸入框、跟這次的提示詞混在一起送出去 → 先清空、送出前核對
+  await p.keyboard.insertText(text); await sleep(800);
+  const sq = t => t.replace(/\s/g, ""), got = sq(await p.evaluate(sel => document.querySelector(sel).innerText, ED));
+  if (Math.abs(got.length - sq(text).length) > 20 || !got.startsWith(sq(text).slice(0, 20))) throw new Error(`輸入框內容不是這次的提示詞（${got.length} 字，應為 ${sq(text).length}），不送出`);
   const SEND = 'button[aria-label="傳送"], #composer-submit-button, button[data-testid="send-button"]';
   for (let i = 0; i < 60; i++) { const ok = await p.evaluate(sel => { const b = document.querySelector(sel); return b && !b.disabled && b.getAttribute("aria-disabled") !== "true"; }, SEND); if (ok) break; await sleep(1000); }
   await p.click(SEND);
@@ -55,7 +58,7 @@ async function rename(p, title) {
 
 (async () => {
   const jobs = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); let conv = process.argv[3] || null;
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
+  const browser = await chromium.connectOverCDP("http://127.0.0.1:" + (process.env.GPT_PORT || 9229))   /* 12-05：生圖專用瀏覽器改 9229 */;
   const ctx = browser.contexts()[0];
   const cdp = await browser.newBrowserCDPSession();
   const before = new Set(ctx.pages());

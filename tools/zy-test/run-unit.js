@@ -2,7 +2,7 @@
 // 用獨立試玩頁 tools/zy-test/run-harness.html（不經過主程式），靠 window.__zyRun 掛鉤操作。需要：專案根目錄開著 python -m http.server 8765。
 // 一次只開一個 3D 頁面（這台電腦同時開太多 3D headless 會互搶當掉）。截圖存到 RUN_SHOTS（預設 %TEMP%\zy-run-shots）。
 // 驗：①開局（夥伴模型、WebGL 1 個）②換跑道：鍵盤、滑 40px、點左半邊、點注音卡；正常速度 0.2 秒內滑到
-//     ③每道門兩個選項（左右跑道）＋中間花叢；兩張注音卡、字 ≥40px；上方大圖；開題時不念（api.say 沒被呼叫）、沒有 🔊
+//     ③每道門兩個選項（左右跑道）＋中間花叢；兩張注音卡、字 ≥26px；上方大圖；開題時不念（api.say 沒被呼叫）、沒有 🔊
 //     ④答對：onAnswer ok、加速衝刺（boost、風線）、這時才念那個詞 ⑤答錯：跌倒（fall、速度掉到 0、再慢慢追回）、念正確的詞、不扣東西
 //     ⑥停在中間＝撞花叢跌倒、算答錯（got=null）、提醒點卡 ⑦連錯兩題：下一題讀題多 1 秒 ⑧暫停時不前進
 //     ⑨讀題時間：第 1 道 ≈ 6 秒、第 30 道 ≈ 2.6 秒（不選）⑩第一次玩：手指示範點卡、第 1 題多 1 秒
@@ -78,7 +78,7 @@ const cornerFree = p => p.evaluate(() => { const vm = Math.min(innerWidth, inner
         await until(p, () => { const s = window.__zyRun.state(); return s.row && s.clock - s.row.shownAt >= 0.45; }, null, 5000);   // 門出現 0.4 秒（遊戲時間）後點卡才算選；機器慢時每格最多走 0.05 秒，真實 450ms 不夠（11-03 每秒 13 格時穩定失敗）
         const cards = await p.evaluate(() => window.__zyRun.cards()), pic = await p.evaluate(() => window.__zyRun.pic());
         ok("A3 兩個選項、門在左右跑道（中間花叢）、注音卡 2 張", s.row.options.length === 2 && JSON.stringify(s.row.lanes) === "[0,2]" && cards.filter(c => c.on).length === 2, `options=${JSON.stringify(s.row.options)} lanes=${JSON.stringify(s.row.lanes)}`);
-        ok("A3 注音卡字 ≥40px、卡在左右兩邊", cards.every(c => c.fs >= 40) && cards[0].rect.x + cards[0].rect.width / 2 < 590 && cards[1].rect.x + cards[1].rect.width / 2 > 590, cards.map(c => Math.round(c.fs)).join("/"));
+        ok("A3 注音卡字 ≥26px、卡在左右兩邊", cards.every(c => c.fs >= 26) && cards[0].rect.x + cards[0].rect.width / 2 < 590 && cards[1].rect.x + cards[1].rect.width / 2 > 590, cards.map(c => Math.round(c.fs)).join("/"));
         ok("A3 上方大圖：有 GPT 圖就顯示圖（IMAGE/zhuyin/pic/），沒有才退回表情符號；沒有國字", pic.on && (pic.img ? /\/zhuyin\/pic\/.+\.webp$/.test(pic.img) : pic.text === s.row.pic && pic.fs >= 80) && !/[一-鿿]/.test(pic.text), `${pic.text} ${Math.round(pic.fs)}px img=${pic.img}`);
         ok("A3 開題不念題：api.say 沒被呼叫、沒有 🔊 鈕", calls.say.length === 0 && (await p.evaluate(() => !document.querySelector(".run-say") && ![...document.querySelectorAll("#runRoot button")].some(x => x.textContent.includes("🔊")))), `say=${JSON.stringify(calls.say)}`);
         const r2 = cards[1].rect; await p.mouse.click(r2.x + r2.width / 2, r2.y + r2.height / 2); await sleep(150); s = await S(p);
@@ -196,7 +196,7 @@ const cornerFree = p => p.evaluate(() => { const vm = Math.min(innerWidth, inner
           const cards = (await p.evaluate(() => window.__zyRun.cards())).filter(c => c.on), pic = await p.evaluate(() => window.__zyRun.pic());
           const inView = cards.every(c => c.rect.x >= 0 && c.rect.x + c.rect.width <= w && c.rect.y + c.rect.height <= h);
           const lr = cards.length === 2 && cards[0].rect.x + cards[0].rect.width <= cards[1].rect.x && cards[0].rect.x + cards[0].rect.width / 2 < w / 2 && cards[1].rect.x + cards[1].rect.width / 2 > w / 2;
-          ok(`F 截圖 第 ${g} 題 ${w}×${h}：大圖、兩張卡左右對齊、字 ≥40px、左上角空著`, s.row && s.row.i === g - 1 && pic.on && inView && lr && cards.every(c => c.fs >= 40) && (await cornerFree(p)),
+          ok(`F 截圖 第 ${g} 題 ${w}×${h}：大圖、兩張卡左右對齊、字 ≥26px、左上角空著`, s.row && s.row.i === g - 1 && pic.on && inView && lr && cards.every(c => c.fs >= 26) && (await cornerFree(p)),
             `${s.row ? s.row.pic + " " + s.row.answer + "／" + s.row.options.join("、") : "沒有門"} 級 ${s.row && s.row.tier} fs=${cards.map(c => Math.round(c.fs)).join("/")} 圖 ${Math.round(pic.fs)}px`);
           await close();
         }
@@ -204,6 +204,42 @@ const cornerFree = p => p.evaluate(() => { const vm = Math.min(innerWidth, inner
         await rowOn(p, 30000); await answer(p, true);
         await until(p, () => !document.querySelector(".run-big").classList.contains("run-off"), null, 15000); await sleep(700);
         await shot(p, `finish-${w}x${h}`); ok(`F 截圖 終點 ${w}×${h}`, await cornerFree(p)); await close();
+      }
+    }
+
+    // ===== J. v3（12-05）五關：擋到的地方、跳過木頭、火箭、三道門、大魔王 =====
+    if (!ONLY_LONG) {
+      // 大圖不擋門上的注音、注音卡不蓋夥伴（四種畫面 × 第 1／4 關）；門還遠（12 公尺外）時招牌也整塊看得到
+      for (const [w, h] of [[1180, 820], [820, 1180], [844, 390], [390, 844]]) for (const lv of [1, 4]) {
+        const { p, close } = await open(b, `seed=5&lv=${lv}&clean=1&gate=${lv === 4 ? 25 : 12}`, w, h); await rowOn(p, 30000);
+        let bad = [], n = 0, minFs = 99;
+        for (let k = 0; k < 40; k++) {
+          const q = await p.evaluate(() => { const g = window.__zyRun; return g.state() && g.state().row ? { b: g.boxes(), c: g.cards().filter(c => c.on), pic: g.pic() } : null; }); if (!q || q.b.rel < 5.5) break;
+          n++; const P = q.pic.rect, hit = (r, s) => r.l < s.r - 1 && r.r > s.l + 1 && r.t < s.b - 1 && r.b > s.t + 1, pr = { l: P.x, r: P.x + P.width, t: P.y, b: P.y + P.height };
+          if (q.pic.on) for (const s of q.b.signs) if (hit(pr, s)) bad.push(`大圖擋到招牌 rel=${q.b.rel.toFixed(1)}`);
+          for (const c of q.c) { const r = { l: c.rect.x, r: c.rect.x + c.rect.width, t: c.rect.y, b: c.rect.y + c.rect.height }; minFs = Math.min(minFs, c.fs); if (hit(r, q.b.pet)) bad.push(`卡片 ${c.lane} 蓋到夥伴`); if (n > 6 && (r.l < -1 || r.r > w + 1 || r.b > h + 1)) bad.push("卡片出畫面"); }
+          await sleep(120);
+        }
+        ok(`J1 第 ${lv} 關 ${w}×${h}：大圖不擋招牌、卡片不蓋夥伴（量 ${n} 次，最小字 ${Math.round(minFs)}px）`, n >= 5 && !bad.length && minFs >= (Math.min(w, h) < 500 ? 18 : 26), [...new Set(bad)].slice(0, 4).join("；"));
+        await close();
+      }
+      { const { p, close } = await open(b, "seed=5&lv=2&speed=1"); await running(p);        // 第 2 關：點一下就跳得過；不跳＝絆到、不算答錯
+        await until(p, () => window.__zyRun.state().row, null, 20000); await p.evaluate(() => window.__zyRun.answer(true));
+        const j = await until(p, () => window.__zyRun.state().jw !== null, null, 30000); await sleep(200); await p.mouse.click(590, 400); await until(p, () => !window.__zyRun.state().hurd.length || window.__zyRun.state().jumps, null, 6000); await sleep(1500);
+        let s = await S(p); ok("J2 第 2 關：木頭來了會提示、點畫面＝跳過去", j && s.jumps >= 1 && s.trips === 0, JSON.stringify({ jumps: s.jumps, trips: s.trips })); await close(); }
+      { const { p, close } = await open(b, "seed=6&lv=2&speed=2"); await running(p); await p.evaluate(() => window.__zyRun.setGate(6)); await rowOn(p);
+        for (let k = 0; k < 4; k++) { await p.evaluate(() => window.__zyRun.answer(true)); await until(p, () => window.__zyRun.state().row, null, 25000); if ((await S(p)).trips) break; }
+        const s = await S(p); ok("J2 不跳＝絆一下（不算答錯）、還是走得到下一題", s.trips >= 1 && s.wrong === 0 && !!s.row, JSON.stringify({ trips: s.trips, wrong: s.wrong })); await close(); }
+      { const { p, close } = await open(b, "seed=6&lv=3&speed=2"); await running(p); await p.evaluate(() => window.__zyRun.setGate(3));
+        const up = await until(p, () => window.__zyRun.state().flyY > 5, null, 20000), back = await until(p, () => { const s = window.__zyRun.state(); return !s.fly && s.flyY < 0.1; }, null, 20000), r = await rowOn(p, 20000), s = await S(p);
+        ok("J3 第 3 關：坐火箭飛上天、落地後接下一題", up && back && r && s.flights === 1, JSON.stringify({ up, back, fl: s.flights, coins: s.coins })); await close(); }
+      { const { p, close } = await open(b, "seed=7&lv=4"); await running(p); await rowOn(p); const s = await S(p);
+        ok("J4 第 4 關：三道門、三張卡、三個選項都不同", s.row.options.length === 3 && s.row.lanes.length === 3 && new Set(s.row.options).size === 3 && (await p.evaluate(() => window.__zyRun.cards().filter(c => c.on).length)) === 3, JSON.stringify(s.row.options)); await close(); }
+      for (const lv of [1, 2, 3, 4, 5]) {                                                   // 每一關自動跑完 30 題（答對八成）
+        const { p, close } = await open(b, `seed=${50 + lv}&lv=${lv}&speed=8&auto=0.8&think=0.8,1.6`);
+        const done = await until(p, () => window.__lab.calls.end.length >= 1, null, 200000), r = (await C(p)).end[0] || {}, s = await S(p);
+        ok(`J5 第 ${lv} 關跑得完 30 題（${((r.ms || 0) / 60000).toFixed(1)} 分鐘）`, done && r.finished && r.total === 30 && r.right + r.wrong === 30 && r.lv === lv && (lv !== 5 || (s.boss && s.boss.hp <= 0.01)), JSON.stringify({ right: r.right, wrong: r.wrong, jumps: r.jumps, coins: r.coins, boss: s && s.boss }));
+        await close();
       }
     }
 

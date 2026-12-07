@@ -26,7 +26,7 @@ col = np.clip((im - (1 - a3) * M) / a3, 0, 255)              # 半透明邊緣�
 rgba = np.dstack([col, a * 255]).astype(np.uint8)
 
 mask = a > 0.5
-lab, n = ndi.label(ndi.binary_dilation(mask, iterations=12))
+lab, n = ndi.label(ndi.binary_dilation(mask, iterations=int(os.environ.get("CUT_NEAR", 12))))
 objs = []
 for i, sl in enumerate(ndi.find_objects(lab), 1):
     area = int((lab[sl] == i).sum())
