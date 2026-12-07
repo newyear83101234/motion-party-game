@@ -1,8 +1,45 @@
 {
  "how": "每句由 Gemini 3.8 Flash 盲聽寫（不給答案），拼音跟正確讀音比對；詞庫詞以遊戲注音為準。AI 聽寫本身也會錯，所以這份是『請人耳確認』清單，不代表一定唸錯。",
- "count": 148,
- "suspicious": 148,
+ "count": 149,
+ "suspicious": 149,
  "items": [
+  {
+   "text": "射中答案的泡泡！",
+   "file": "intro_e5032ccc.mp3",
+   "level": "可疑",
+   "why": [
+    "中 應 zhong1 聽到 zhong4"
+   ],
+   "heard": "射中答案的泡泡",
+   "pinyin": "she4 zhong4 da2 an4 de5 pao4 pao4",
+   "correct": "she4 zhong1 da2 an4 de5 pao4 pao4",
+   "zhuyin": null,
+   "tries": 3,
+   "all_takes": [
+    {
+     "sent": "射中答案的泡泡！",
+     "pinyin": "xiao4 zhong4 da2 an4 de5 pao4 pao4",
+     "why": [
+      "射 應 she4 聽到 xiao4",
+      "中 應 zhong1 聽到 zhong4"
+     ]
+    },
+    {
+     "sent": "射中答案的泡泡！",
+     "pinyin": "she4 zhong4 da2 an4 de5 pao4 pao4",
+     "why": [
+      "中 應 zhong1 聽到 zhong4"
+     ]
+    },
+    {
+     "sent": "射中答案的泡泡！",
+     "pinyin": "she4 zhong4 da2 an4 de5 pao4 pao4",
+     "why": [
+      "中 應 zhong1 聽到 zhong4"
+     ]
+    }
+   ]
+  },
   {
    "text": "第一聲不用加符號，按這個空白格就好",
    "file": "system_8a1ce0dd.mp3",

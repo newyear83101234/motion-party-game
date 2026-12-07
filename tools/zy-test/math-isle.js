@@ -34,28 +34,28 @@ const tap3d = async (p, m) => { for (let k = 0; k < 3; k++) { const s = await sp
 const toMath = async p => { await goIsle(p, "math"); await sleep(3800); };
 // 隱藏卡片被點了幾下（capture：在卡片自己的 click 之前就攔下來、記下來、不讓遊戲真的開始）
 const armCards = p => p.evaluate(() => { window.__mathCard = []; if (window.__mathArmed) return; window.__mathArmed = true;
-  window.addEventListener("click", e => { const c = e.target && e.target.closest && e.target.closest(".mode-card[data-mode=fruit], .mode-card[data-mode=hop]"); if (!c) return; window.__mathCard.push(c.dataset.mode); e.stopPropagation(); e.preventDefault(); }, true); });
+  window.addEventListener("click", e => { const c = e.target && e.target.closest && e.target.closest(".mode-card[data-mode=fruit], .mode-card[data-mode=hop], .mode-card[data-mode=pop], .mode-card[data-mode=shop]"); if (!c) return; window.__mathCard.push(c.dataset.mode); e.stopPropagation(); e.preventDefault(); }, true); });
 const cards = p => p.evaluate(() => window.__mathCard.slice());
 // 浮標檢查：數學島兩個浮標在畫面內、沒被介面擋到、彼此不重疊、不蓋到另一棟（浮標範圍裡 3D 點到的不能是另一棟）、建築本體那一點沒被浮標蓋住
 const tagCheck = p => p.evaluate(() => {
   const h = window.__hub3d, ob = ["#menu > .menu-bottom", "#guide img", "#guideText", "#navBtn", "#mapBtn", "#statusBar", "#hudRBtn"].map(s => document.querySelector(s)).filter(e => e && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden").map(e => e.getBoundingClientRect());
   const tg = {}, bad = [];
-  for (const m of ["fruit", "hop"]) { const t = document.querySelector(`.hub-tag[data-mode=${m}]`), r = t.getBoundingClientRect(); tg[m] = { t, r, open: t.classList.contains("open") }; }
+  const MS = ["fruit", "hop", "pop", "shop"];   // 12-07 v12 四棟
+  for (const m of MS) { const t = document.querySelector(`.hub-tag[data-mode=${m}]`), r = t.getBoundingClientRect(); tg[m] = { t, r, open: t.classList.contains("open") }; }
   for (const [m, { r }] of Object.entries(tg)) {
     if (!r.width || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) bad.push(m + "(畫面外)");
     if (ob.some(o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top)) bad.push(m + "(被介面擋到)");
-    const other = m === "fruit" ? "hop" : "fruit";
-    for (let i = 1; i < 6; i++) for (let j = 1; j < 4; j++) { const x = r.left + r.width * i / 6, y = r.top + r.height * j / 4; if (h.hitAt(x, y) === other) { bad.push(m + "(蓋到" + other + ")"); i = j = 9; } }
+    for (let i = 1; i < 6; i++) for (let j = 1; j < 4; j++) { const x = r.left + r.width * i / 6, y = r.top + r.height * j / 4, hit = h.hitAt(x, y); if (MS.includes(hit) && hit !== m) { bad.push(m + "(蓋到" + hit + ")"); i = j = 9; } }
     const b = h.screenOf(m), e = document.elementFromPoint(b.x, b.y); if (!e || e.tagName !== "CANVAS") bad.push(m + "(本體被" + (e ? e.className || e.id || e.tagName : "?") + "蓋住)");
   }
-  const a = tg.fruit.r, c = tg.hop.r; if (a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top) bad.push("兩個浮標重疊");
+  for (let i = 0; i < MS.length; i++) for (let k = i + 1; k < MS.length; k++) { const a = tg[MS[i]].r, c = tg[MS[k]].r; if (a.left < c.right && a.right > c.left && a.top < c.bottom && a.bottom > c.top) bad.push(MS[i] + "、" + MS[k] + "浮標重疊"); }
   return { bad, rect: Object.fromEntries(Object.entries(tg).map(([m, { r, open }]) => [m, [r.left, r.top, r.right, r.bottom].map(Math.round).concat(open ? ["開"] : [])])) };
 });
 // 錯誤：遊戲模組還沒放上來（js/zhuyin-fruit.js、css/zhuyin-fruit.css、hop 同）的 404 不算；其他一律算
 const realErrs = async (p, errs) => {
   const urls = await p.evaluate(() => performance.getEntriesByType("resource").filter(e => e.responseStatus >= 400).map(e => e.name));
-  const onlyMods = urls.every(u => /zhuyin-(fruit|hop)\.(js|css)/.test(u));
-  return errs.filter(e => !((onlyMods && /Failed to load resource: the server responded with a status of 404/.test(e)) || /zhuyin-(fruit|hop)\.(js|css)/.test(e)));
+  const onlyMods = urls.every(u => /zhuyin-(fruit|hop|pop|shop)\.(js|css)/.test(u));
+  return errs.filter(e => !((onlyMods && /Failed to load resource: the server responded with a status of 404/.test(e)) || /zhuyin-(fruit|hop|pop|shop)\.(js|css)/.test(e)));
 };
 
 (async () => {
@@ -66,23 +66,23 @@ const realErrs = async (p, errs) => {
     await ready(p); await p.evaluate(() => window.__hub3d.events(false));
     const G = await p.evaluate(() => window.__zy.hub.games());
     const ml = G.list.filter(x => x.isle === "math");
-    ok("games()：數學島有水果攤、荷花池兩棟，都沒鎖；open.math＝true、need.math＝0", ml.map(x => x.mode).sort().join() === "fruit,hop" && ml.every(x => !x.locked) && G.open.math === true && G.need.math === 0, JSON.stringify({ ml, open: G.open, need: G.need }));
+    ok("games()：數學島有水果攤、荷花池、泡泡亭、小商店四棟，都沒鎖；open.math＝true、need.math＝0", ml.map(x => x.mode).sort().join() === "fruit,hop,pop,shop" && ml.every(x => !x.locked) && G.open.math === true && G.need.math === 0, JSON.stringify({ ml, open: G.open, need: G.need }));
     const row = await p.evaluate(() => { const r = document.querySelector("#navPanel .nav-row[data-isle=math]"); return r ? { name: r.querySelector(".nav-rn").textContent, st: r.querySelector(".nav-rs").textContent, locked: r.classList.contains("locked") } : null; });
     ok("🧭 地點面板有「數學島」、0 張貼紙也沒有鎖", !!row && strip(row.name) === "數學島" && !row.locked && !row.st.includes("🔒"), JSON.stringify(row));
     const g = await p.evaluate(() => window.__hub3d.graph()), mi = await info(p), rt = await p.evaluate(() => window.__hub3d.maRoute());
     ok("路網全部連通（含數字積木橋、數學島）", g.components === 1, JSON.stringify(g));
-    ok("數學島：兩棟蓋好、門口都接到路、沒有斷頭路、不鎖", mi.defs.every(Boolean) && mi.doors.every(Boolean) && mi.deadEnds.length === 0 && mi.locked.length === 0 && mi.nodes > 10, JSON.stringify(mi));
-    ok("從主島中央圓環走得到水果攤、荷花池的門口", rt.every(n => n > 0), JSON.stringify(rt));
-    ok("在主島：數學島的浮標藏著、動畫不跑", await p.evaluate(() => [...document.querySelectorAll(".hub-tag.ma")].length === 2 && [...document.querySelectorAll(".hub-tag.ma")].every(t => getComputedStyle(t).display === "none")) && !mi.active);
+    ok("數學島：四棟蓋好、門口都接到路、沒有斷頭路、不鎖", mi.defs.every(Boolean) && mi.doors.every(Boolean) && mi.deadEnds.length === 0 && mi.locked.length === 0 && mi.nodes > 10, JSON.stringify(mi));
+    ok("從主島中央圓環走得到四棟的門口", rt.every(n => n > 0), JSON.stringify(rt));
+    ok("在主島：數學島的浮標藏著、動畫不跑", await p.evaluate(() => [...document.querySelectorAll(".hub-tag.ma")].length === 4 && [...document.querySelectorAll(".hub-tag.ma")].every(t => getComputedStyle(t).display === "none")) && !mi.active);
     const sg = await p.evaluate(() => window.__hub3d.signs().filter(s => s.go === "math" || s.at === "math"));
     ok("主島東邊橋頭有往數學島的路牌（沒鎖、看得到）、數學島橋頭有「回小島」", sg.some(s => s.at === "main" && s.go === "math" && s.shown && !s.locked) && sg.some(s => s.at === "math" && s.go === "main"), JSON.stringify(sg));
     // 🧭 點「數學島」→ 飛過去
     await p.evaluate(() => { window.__spoken = []; });
     await toMath(p);
     const a0 = await info(p); await sleep(400); const a1 = await info(p);
-    const cam = await p.evaluate(() => ({ f: window.__hub3d.screenOf("fruit"), h: window.__hub3d.screenOf("hop"), W: innerWidth, H: innerHeight }));
+    const cam = await p.evaluate(() => ({ f: window.__hub3d.screenOf("fruit"), h: window.__hub3d.screenOf("hop"), po: window.__hub3d.screenOf("pop"), sh: window.__hub3d.screenOf("shop"), W: innerWidth, H: innerHeight }));
     const inMid = q => q.x > cam.W * 0.1 && q.x < cam.W * 0.9 && q.y > cam.H * 0.12 && q.y < cam.H * 0.88;
-    ok("🧭 點數學島 → 飛到數學島：鏡頭停住、兩棟都在畫面中間一帶、動畫在跑", a1.place === "math" && Math.hypot(a1.off[0] - a0.off[0], a1.off[1] - a0.off[1]) < 0.05 && inMid(cam.f) && inMid(cam.h) && a1.active, JSON.stringify({ a1, cam }));
+    ok("🧭 點數學島 → 飛到數學島：鏡頭停住、兩棟都在畫面中間一帶、動畫在跑", a1.place === "math" && Math.hypot(a1.off[0] - a0.off[0], a1.off[1] - a0.off[1]) < 0.05 && inMid(cam.f) && inMid(cam.h) && inMid(cam.po) && inMid(cam.sh) && a1.active, JSON.stringify({ a1, cam }));
     ok("太陽（陰影範圍）跟過去", Math.hypot(a1.sun[0] - 19.4, a1.sun[1] + 1.1) < 1.5, JSON.stringify(a1.sun));
     ok(`貓頭鷹說「${LINE}」`, (await guide(p)).includes(LINE), await guide(p));
     const here = await p.evaluate(() => { const r = document.querySelector("#navPanel .nav-row[data-isle=math]"); return { here: r.classList.contains("here"), st: r.querySelector(".nav-rs").textContent }; });
@@ -92,9 +92,9 @@ const realErrs = async (p, errs) => {
       other: [...document.querySelectorAll(".hub-tag.rb, .hub-tag.mu, .hub-tag.civic")].every(t => getComputedStyle(t).display === "none"),
       icons: [...document.querySelectorAll(".hub-tag.ma")].map(t => t.dataset.mode + ":" + t.querySelector(".ht-ico").textContent),
       words: [...document.querySelectorAll(".hub-tag.ma")].map(t => t.dataset.mode + ":" + t.querySelector(".ht-word").textContent.replace(/[ㄅ-ㄩˊˇˋ˙\s]/g, "")) }));
-    ok("在數學島：只顯示數學島的兩個浮標（🍎 水果攤、🐸 荷花池）", vis.ma.length === 2 && vis.ma.every(Boolean) && vis.main && vis.other && vis.icons.join() === "fruit:🍎,hop:🐸" && vis.words.join() === "fruit:水果攤,hop:荷花池", JSON.stringify(vis));
+    ok("在數學島：只顯示數學島的四個浮標（🍎 水果攤、🐸 荷花池、🫧 泡泡亭、🪙 小商店）", vis.ma.length === 4 && vis.ma.every(Boolean) && vis.main && vis.other && vis.icons.join() === "fruit:🍎,hop:🐸,pop:🫧,shop:🪙" && vis.words.join() === "fruit:水果攤,hop:荷花池,pop:泡泡亭,shop:小商店", JSON.stringify(vis));
     let tc = await tagCheck(p);
-    ok("1180×820：兩個浮標在畫面內、沒被介面擋到、不重疊、不蓋到另一棟", tc.bad.length === 0, JSON.stringify(tc));
+    ok("1180×820：四個浮標在畫面內、沒被介面擋到、不重疊、不蓋到另一棟", tc.bad.length === 0, JSON.stringify(tc));
     await p.screenshot({ path: path.join(SHOTS, "math-1180x820.png") });
     // 點水果攤（3D）一下＝介紹卡；按「開始玩」＝點 fruit 隱藏卡
     await armCards(p);
@@ -111,6 +111,15 @@ const realErrs = async (p, errs) => {
     ok("點荷花池一下 → 荷花池的介紹卡（青蛙跳荷葉）", !!s2 && on2 && nm2 === "青蛙跳荷葉" && (await cards(p)).length === 0, JSON.stringify({ s2, nm2 }));
     await sleep(900); const s3 = await tap3d(p, "hop"); await sleep(900);
     ok("再點荷花池一下 → 點到 .mode-card[data-mode=hop]", !!s3 && JSON.stringify(await cards(p)) === '["hop"]', JSON.stringify({ s3, c: await cards(p) }));
+    // 12-07 v12：泡泡亭、小商店點一下＝介紹卡（射泡泡算算看／小商店），再點一下＝開始
+    for (const [m, nm] of [["pop", "射泡泡算算看"], ["shop", "小商店"]]) {
+      if ((await info(p)).place !== "math") await toMath(p);
+      await p.evaluate(() => { const c = document.getElementById("pkClose"); if (c && !document.getElementById("pick").classList.contains("hidden")) c.click(); }); await sleep(900);
+      await armCards(p);
+      const t1 = await tap3d(p, m), on = await pickOn(p, m), nmx = strip(await p.evaluate(() => document.getElementById("pkName").textContent));
+      await sleep(900); const t2 = await tap3d(p, m); await sleep(900);
+      ok(`點${nm}一下 → 介紹卡；再點一下 → 點到 .mode-card[data-mode=${m}]`, !!t1 && on && nmx === nm && !!t2 && JSON.stringify(await cards(p)) === `["${m}"]`, JSON.stringify({ t1, nmx, c: await cards(p) }));
+    }
     // 浮標也點得到：點水果攤浮標＝介紹卡
     await armCards(p); if ((await info(p)).place !== "math") await toMath(p);
     const r = await p.evaluate(() => window.__hub3d.tagRect("fruit")); await p.mouse.click((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
@@ -147,7 +156,7 @@ const realErrs = async (p, errs) => {
     const mi = await info(p);
     ok(`${w}×${h}：🧭 點數學島 → 飛到數學島`, mi.place === "math", JSON.stringify(mi));
     const tc = await tagCheck(p);
-    ok(`${w}×${h}：兩個浮標在畫面內、沒被介面擋到、不重疊、不蓋到另一棟`, tc.bad.length === 0, JSON.stringify(tc));
+    ok(`${w}×${h}：四個浮標在畫面內、沒被介面擋到、不重疊、不蓋到另一棟`, tc.bad.length === 0, JSON.stringify(tc));
     await p.screenshot({ path: path.join(SHOTS, `math-${w}x${h}.png`) });
     await armCards(p);
     const s = await tap3d(p, "fruit");
@@ -155,6 +164,11 @@ const realErrs = async (p, errs) => {
     await p.evaluate(() => document.getElementById("pkClose").click()); await sleep(500);
     const s2 = await tap3d(p, "hop");
     ok(`${w}×${h}：點得到荷花池（開介紹卡）`, !!s2 && await pickOn(p, "hop"), JSON.stringify(s2));
+    for (const [m, nm] of [["pop", "泡泡亭"], ["shop", "小商店"]]) {   // 12-07 v12 環裡兩棟
+      await p.evaluate(() => document.getElementById("pkClose").click()); await sleep(500);
+      const s3 = await tap3d(p, m);
+      ok(`${w}×${h}：點得到${nm}（開介紹卡）`, !!s3 && await pickOn(p, m), JSON.stringify(s3));
+    }
     const e2 = await realErrs(p, errs);
     ok(`${w}×${h}：沒有錯誤`, e2.length === 0, e2.join(" | "));
     await ctx.close();

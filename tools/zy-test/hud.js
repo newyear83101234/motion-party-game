@@ -269,7 +269,7 @@ const opened = (p, m) => p.waitForFunction(m => { const t = document.querySelect
     ok(`${t} ${w}×${h}：停靠列放得下 440×60 播放器＋進化膠囊（${w > h ? "下面、貓頭鷹左邊、排成一排" : "繼續玩下面"}；互不重疊、在畫面內、不壓到貓頭鷹／對話框／按鈕、浮標讓開）`, dk.inV && dk.stack && (w < h || dk.oneRow) && dk.fake[3] === 60 && dk.fake[2] >= Math.min(440, w - 40) && dk.hit.length === 0 && dk.tags.length === 0, JSON.stringify(dk));
     if (["L", "43", "P", "M"].includes(t)) await p.screenshot({ path: require("path").join(SHOTS, `dock-${w}x${h}.png`) }).catch(() => {});
     await p.evaluate(() => document.body.classList.add("pick-on")); await sleep(400);
-    ok(`${t} ${w}×${h}：介紹卡開著（body.pick-on）停靠列藏起來`, await p.evaluate(() => getComputedStyle(document.querySelector("#menu > .menu-bottom")).visibility === "hidden"));
+    ok(`${t} ${w}×${h}：介紹卡開著（body.pick-on）停靠列藏起來`, await p.waitForFunction(() => getComputedStyle(document.querySelector("#menu > .menu-bottom")).visibility === "hidden", null, { timeout: 2500 }).then(() => true, () => false));   // 12-07 改成等它藏（CSS 延 0.2 秒；3D 忙的時候 400ms 偶爾還沒到）
     await p.evaluate(() => { document.body.classList.remove("pick-on"); document.getElementById("zyFakePlayer").remove(); const rn = document.getElementById("recNow"); if (rn) rn.style.display = ""; document.getElementById("evoBtn").classList.add("hidden"); }); await sleep(300);
     ok(`${t} 沒有錯誤`, errs.length === 0, errs.join(" | "));
     await ctx.close();

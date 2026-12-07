@@ -11,6 +11,7 @@ export const MODE_INFO = {
   run: ["🏃", "跑跑"], grow: ["🐟", "小魚"],   // 11-01 無限玩的兩款
   catch: ["🥁", "接接樂"],   // 11-01 v8 音符接接樂（音樂島）
   fruit: ["🍎", "水果籃"], hop: ["🐸", "跳荷葉"],   // 11-10 v10 數學島
+  pop: ["🫧", "射泡泡"], shop: ["🪙", "小商店"],   // 12-07 v12 數學島
 };
 export const MODE_IDS = Object.keys(MODE_INFO);
 

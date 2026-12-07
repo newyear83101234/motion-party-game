@@ -1209,6 +1209,7 @@ body.pick-on #menu > .menu-bottom { opacity: 0; visibility: hidden; transition: 
 .gl-card:active:not(.locked) { scale: 0.95; }
 .gl-card.shake { animation: bbZoneShake 0.4s; }
 @media (orientation: landscape) { .gl-list { grid-template-columns: 1fr 1fr; } .gl-group[data-isle=town] .gl-grid { grid-template-columns: repeat(3, 1fr); } }   /* 橫式：歸仁區（11-01 起 3 個：陀螺、跑跑、小魚）、彩虹島（3 個）各半邊並排 */
+@media (orientation: landscape) { .gl-group[data-isle=math] .gl-grid { grid-template-columns: repeat(4, 1fr); gap: 1.2vmin; } .gl-group[data-isle=math] .gl-card .gl-name { font-size: 3.6vmin; } }   /* 12-07 數學島 4 個（水果籃、跳荷葉、射泡泡、小商店）：半邊一排 4 個，不然多一排要捲 */
 @media (orientation: landscape) { .gl-group[data-isle=main] .gl-grid { grid-template-columns: repeat(6, 1fr); } .gl-group[data-isle=main] .gl-card .gl-name { font-size: 3.9vmin; } }   /* 橫式比較寬：主島一排 6 個（10-13 加挑戰燈塔＝11 張，兩排放完，iPad 4:3 不用捲；6 欄時 3 個字加注音要 3.9vmin 才放得下） */
 
 /* ===================== v7 寵物進化（docs/zhuyin-v7-plan.md §2；js/zhuyin-evolve.js、zhuyin.js「寵物進化」段、zhuyin-hub3d.js evoTagSync）===================== */

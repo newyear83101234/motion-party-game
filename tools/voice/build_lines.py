@@ -414,7 +414,7 @@ for t in ["仔細聽，選出你聽到的那一句！", "用注音拼出五個�
 must('talk(g.name + "！")')
 GI_BLOCK = SRC.split("const GAME_INFO = {")[1].split("\n};")[0]
 GAME_INFO = re.findall(r'^\s+(\w+): \{ name: "([^"]+)"', GI_BLOCK, re.M)
-assert len(GAME_INFO) == 21, f"GAME_INFO 解析失敗：{len(GAME_INFO)}"   # 12 個遊戲＋扭蛋機＋寵物服裝店＋10-13 挑戰燈塔＋11-01 跑跑大冒險、小魚長大記＋11-01 v8 音符接接樂、音符唱片行＋11-10 數學島兩款
+assert len(GAME_INFO) == 23, f"GAME_INFO 解析失敗：{len(GAME_INFO)}"   # 12 個遊戲＋扭蛋機＋寵物服裝店＋10-13 挑戰燈塔＋11-01 跑跑大冒險、小魚長大記＋11-01 v8 音符接接樂、音符唱片行＋11-10 數學島兩款
 for m, nm in GAME_INFO:
     add(f"pick_{m}", nm + "！", "guide", "zhuyin.js showPick（10-12 小島介紹卡，唸遊戲名字）")
 
@@ -427,8 +427,8 @@ assert len(LV_SAY) == 4, f"LV_SAY 解析失敗：{LV_SAY}"
 for i, t in enumerate(LV_SAY):
     add(f"lv_up_{i + 2}", t, "guide", "zhuyin.js LV_SAY（v6 結算：開了新的一級）")
 LV_NEW_BLOCK = SRC.split("const LV_NEW = {")[1].split("\n};")[0]
-LV_NEW = re.findall(r'^\s+(\w+):\s+\{ 2: "([^"]+)", 3: "([^"]+)", 4: "([^"]+)", 5: "([^"]+)" \}', LV_NEW_BLOCK, re.M)
-assert len(LV_NEW) == 11, f"LV_NEW 解析失敗：{len(LV_NEW)}"   # 主程式 7 個遊戲＋翻牌＋11-01 v8 音符接接樂＋11-10 數學島兩款
+LV_NEW = re.findall(r'^\s+(\w+):\s+\{ 2: "([^"]+)", 3: "([^"]+)", 4: "([^"]+)", 5: "([^"]+)"(?:, \d+: "[^"]+")* \}', LV_NEW_BLOCK, re.M)
+assert len(LV_NEW) == 13, f"LV_NEW 解析失敗：{len(LV_NEW)}"   # 主程式 7 個遊戲＋翻牌＋11-01 v8 音符接接樂＋11-10 數學島兩款＋12-07 射泡泡、小商店
 seen_new = {}
 for m, *ts in LV_NEW:
     for n, t in zip(range(2, 6), ts):

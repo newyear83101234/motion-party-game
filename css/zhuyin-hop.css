@@ -38,6 +38,9 @@
 .hop-foot.lab { display: inline-flex; flex-direction: column; align-items: center; gap: 0.2vmin; padding: 0.4vmin 0.7vmin; }
 .hop-foot.lab.on { border-radius: 1.4vmin; }
 .hop-foot.lab > b { font-size: max(0.8em, 14px); font-weight: 900; line-height: 1; color: #5a3200; }
+/* v12 10 級：腳印兩色＝湊十的拆法（跳到整十＝藍、再多跳＝黃）；熄掉的照樣是灰的 */
+.hop-foot.to10.on { background: #bfe0ff; box-shadow: 0 0 0 0.3vmin #1b4fa0; }
+.hop-foot.past10.on { background: #ffe58a; box-shadow: 0 0 0 0.3vmin #ffcf3a; }
 /* 進度：白色托盤裡 10 個圓格；還沒吃到＝圓格裡一隻淡淡的灰蜻蜓（一眼數得出還剩幾隻），吃到＝黃底彩色 */
 .hop-prog { flex: none; pointer-events: none; display: grid; grid-template-columns: repeat(5, auto); gap: 0.4vmin 0.5vmin; padding: 0.6vmin 0.8vmin;
   background: rgba(255,255,255,0.86); border: 0.4vmin solid rgba(87,176,90,0.6); border-radius: 2.4vmin; box-shadow: 0 0.6vmin 0 rgba(36,81,92,0.15); }
@@ -63,7 +66,7 @@
   display: flex; align-items: center; justify-content: center; font-size: calc(var(--u) * 0.36); font-weight: 900; line-height: 1; color: #1b4fa0;
   background: rgba(255,255,255,0.95); border-radius: calc(var(--u) * 0.18); box-shadow: 0 0.4vmin 0 rgba(20,60,90,0.25); }
 .hop-pad.start .hop-num { background: #ffd54a; color: #5a3200; }
-/* v11 6～9 級：整十的荷葉（10、20）＝地標：號碼牌藍底白字、荷葉偏藍綠；青蛙剛好站在整十＝黃底加藍框。三位數（100）字縮小 */
+/* v11 6 級以上：整十的荷葉（10、20…）＝地標：號碼牌藍底白字、荷葉偏藍綠；青蛙剛好站在整十＝黃底加藍框。三位數（100）字縮小 */
 .hop-pad.ten .hop-num { background: #1b4fa0; color: #fff; box-shadow: 0 0.4vmin 0 rgba(10,30,70,0.45); }
 .hop-pad.ten .hop-leaf { filter: hue-rotate(55deg) saturate(1.25) drop-shadow(0 0.5vmin 0.6vmin rgba(0,40,80,0.28)); }
 .hop-pad.start.ten .hop-num { background: #ffd54a; color: #5a3200; box-shadow: 0 0 0 max(0.45vmin, 2px) #1b4fa0; }
@@ -102,6 +105,20 @@
 .hop-pop.skip { background: #7a4be0; }
 .hop-pop .hop-op { position: relative; flex: none; width: 0.62em; height: 0.62em; color: #fff; }
 
+/* v12 10 級：荷葉後面按「十幾」分段的淡色底（--bh 色相由程式依十位數給；同一個十一個顏色） */
+.hop-bands { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.hop-band { position: absolute; border-radius: calc(var(--u) * 0.22); background: hsla(var(--bh, 200), 90%, 84%, 0.72); box-shadow: inset 0 0 0 max(0.4vmin, 2px) hsla(var(--bh, 200), 75%, 52%, 0.75);
+  animation: hopBandIn calc(0.4s / var(--spd)) ease-out; }
+@keyframes hopBandIn { from { opacity: 0; } }
+/* v12 特效：中繼站水花（圈）、答對數字飛進算式、星星、泡泡（位置＝中心點，由程式寫 left/top；動畫用 WAAPI） */
+.hop-splash { position: absolute; z-index: 3; pointer-events: none; box-sizing: border-box; border-radius: 50%; border: max(0.7vmin, 3px) solid rgba(255,255,255,0.95);
+  box-shadow: 0 0 0 max(0.4vmin, 2px) rgba(120,200,255,0.7), inset 0 0 calc(var(--u) * 0.2) rgba(200,235,255,0.8); transform: translate(-50%, -50%); }
+.hop-flynum { position: absolute; z-index: 8; pointer-events: none; padding: 0 0.16em; border-radius: 0.2em; font-weight: 900; line-height: 1.15; color: #fff; background: #2e9e4f;
+  box-shadow: 0 0.5vmin 0 rgba(20,80,40,0.35); white-space: nowrap; transform: translate(-50%, -50%); }
+.hop-star { position: absolute; z-index: 8; pointer-events: none; font-size: calc(var(--u) * 0.36); line-height: 1; transform: translate(-50%, -50%); }
+.hop-bubble { position: absolute; z-index: 5; pointer-events: none; border-radius: 50%; transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 32% 30%, rgba(255,255,255,0.95) 0 18%, rgba(190,235,255,0.35) 40%, rgba(120,200,255,0.25) 70%); box-shadow: inset 0 0 0 max(0.3vmin, 1.5px) rgba(255,255,255,0.85); }
+
 /* 蜻蜓（位置用 transform 由程式寫；--fd 面向） */
 .hop-fly { position: absolute; left: 0; top: 0; z-index: 5; width: var(--flyS); height: var(--flyS); pointer-events: none;
   transition-property: transform, opacity; transition-timing-function: ease-in-out, ease-out; }
@@ -122,10 +139,6 @@
 .hop-ch { width: var(--cb); height: var(--cb); padding: 0; border-radius: calc(var(--cb) * 0.26); border: 0.6vmin solid #57b05a; background: #fff; color: #1b4fa0;
   font-size: calc(var(--cb) * 0.56); font-weight: 900; line-height: 1; box-shadow: 0 0.8vmin 0 #3a8a3e; touch-action: manipulation; cursor: pointer; }
 .hop-ch:active { scale: 0.93; }
-/* v11 Lv9：數字鈕左上一個小腳印（＝要跳幾下），數字往下讓一點；算式卡的「腳印＋？」 */
-.hop-ch.ft { position: relative; padding-top: calc(var(--cb) * 0.16); font-size: calc(var(--cb) * 0.5); }
-.hop-ch-foot { position: absolute; left: 7%; top: 5%; font-size: calc(var(--cb) * 0.27); line-height: 1; pointer-events: none; }
-.hop-foot.hop-qf > b { color: #ff6f86; }
 .hop-ch.dim { filter: grayscale(1); opacity: 0.45; }
 .hop-ch.ok { background: #c9f2c0; }
 .hop-ch.glow { background: #ffd54a; border-color: #ff9f1c; animation: hopBtnGlow 0.8s ease-in-out infinite alternate; }

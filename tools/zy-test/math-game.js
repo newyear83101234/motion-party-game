@@ -29,6 +29,14 @@ async function playRound(p, m, wrongAt = []) {
         }
         F.skip(); return "skip";
       }
+      if (m === "pop" || m === "shop") {                  // 12-07 v12：射泡泡、小商店（掛鉤 answer／answerWrong 或 shootWrong）
+        const G = m === "pop" ? window.__zyPop : window.__zyShop, s = G && G.state(); if (!s || !s.q) return "wait";
+        if (s.phase === "input" || s.phase === "forced") {
+          if (s.phase === "input" && wrongAt.includes(s.i) && !done.includes(s.i)) { if (m === "pop") G.shootWrong(); else G.answerWrong(); return "wrong:" + s.i; }
+          if (m === "pop") G.answer(); else G.answer(s.q.ans); return "ans";
+        }
+        G.skip(); return "skip";
+      }
       const H = window.__zyHop, s = H && H.state(); if (!s || !s.q) return "wait";
       if (!H.ready()) return "wait";
       if (s.phase === "ask" && wrongAt.includes(s.i) && !done.includes(s.i)) {
@@ -117,13 +125,34 @@ async function playRound(p, m, wrongAt = []) {
       await p.evaluate(() => window.__zy.hidePick && window.__zy.hidePick()); await sleep(200);
       await enterMode(p, m, { lv: 10 }); await waitQ();
       const s10 = await p.evaluate(h => { const s = window[h].state(); return { lv: s.lv, q: s.q }; }, hook);
-      ok(`${T} Lv10：進得去、題目是一年級的（${m === "fruit" ? "二位數" : "跳著數 step 2／5／10"}）`, s10.lv === 10 && (m === "fruit" ? s10.q.a >= 10 : [2, 5, 10].includes(s10.q.step)), JSON.stringify(s10));
+      ok(`${T} Lv10：進得去、題目是 100 以內進位退位（${m === "fruit" ? "二位數" : "二位數 ± 一位數跨整十"}）`, s10.lv === 10 && s10.q.a >= 10 && (m === "fruit" || (s10.q.step === 1 && s10.q.b <= 9)), JSON.stringify(s10));   // 12-07 v12
       await sleep(1500); await p.screenshot({ path: path.join(SHOTS, `lv10-${m}.png`) });
       ok(`${T} Lv10 全對 → 結算 3 星`, (await playRound(p, m, [])) && await resultOn(p) && (await sleep(700), (await resultStars(p)) === 3));
       await sleep(6000);                                 // 等結算動畫跑完：這時候如果會跳「第 11 級打開了」早就跳了
       const top = await p.evaluate(m => ({ lv: window.__zy.lv[m], run: window.__zy.mathRun, up: (() => { const d = document.getElementById("lvUp"); return !!d && !d.classList.contains("hidden"); })() }), m);
       ok(`${T}：第 10 級 3 星 → 最高還是 10（沒有第 11 級）、st[10]＝3、onWin lv 10`, top.lv.max === 10 && top.lv.st[10] === 3 && top.run.lv === 10 && !top.up, JSON.stringify(top));
       await p.evaluate(() => document.getElementById("menuBtn").click()); await sleep(700);
+    }
+    // ===== 1c. 12-07 v12 新兩款：🫧 射泡泡、🪙 小商店（0 張貼紙就開；Lv1 全對 3 星開 Lv2；Lv10 錯 4 題照樣玩完 1 星）=====
+    for (const [m, T, hook] of [["pop", "射泡泡", "__zyPop"], ["shop", "小商店", "__zyShop"]]) {
+      const c = await p.evaluate(m => { const c = document.querySelector(`.mode-card[data-mode=${m}]`); return !!c && !c.classList.contains("locked") && !c.disabled; }, m);
+      ok(`${T}：卡片在、沒鎖`, c);
+      const waitQ = () => p.waitForFunction(h => { const s = window[h]?.state(); return s && s.q && s.i === 0; }, hook, { timeout: 15000 }).then(() => true, () => false);
+      await enterMode(p, m, { lv: 1 });
+      ok(`${T}：從選單進去、第一題出來、💬 藏起來、畫面在 #${m}Root`, await waitQ() && await p.evaluate(m => document.getElementById("speakBtn").classList.contains("hidden") && document.getElementById(m + "Root").children.length > 0, m));
+      ok(`${T} Lv1 全對 → 結算 3 星「算完10題！」`, (await playRound(p, m, [])) && await resultOn(p) && (await sleep(700), (await resultStars(p)) === 3 && strip(await resultText(p)) === "算完10題！"));
+      const lv = await p.evaluate(m => window.__zy.lv[m], m), run = await p.evaluate(() => window.__zy.mathRun);
+      ok(`${T}：onWin right 10、開 Lv2、best 3`, run && run.right === 10 && run.total === 10 && lv.max === 2 && lv.st[1] === 3 && await p.evaluate(m => window.__zyB.best[m] === 3, m), JSON.stringify({ run, lv }));
+      await p.screenshot({ path: path.join(SHOTS, `result-${m}.png`) });
+      await p.evaluate(() => document.getElementById("menuBtn").click()); await sleep(700);
+      await enterMode(p, m, { lv: 10 }); await waitQ();
+      const s10 = await p.evaluate(h => { const s = window[h].state(); return { lv: s.lv, q: s.q }; }, hook);
+      ok(`${T} Lv10：進得去、題目是 100 以內二位數`, s10.lv === 10 && s10.q.a >= 10 && s10.q.c <= 100, JSON.stringify(s10));
+      await sleep(1500); await p.screenshot({ path: path.join(SHOTS, `lv10-${m}.png`) });
+      ok(`${T} Lv10 錯 4 題：照樣玩完 → 1 星`, (await playRound(p, m, [1, 3, 5, 7])) && await resultOn(p) && (await sleep(700), (await resultStars(p)) === 1), JSON.stringify(await p.evaluate(() => window.__zy.mathRun)));
+      await p.evaluate(() => document.getElementById("menuBtn").click()); await sleep(800);
+      const back = await p.evaluate(m => ({ mode: window.__zy.mode, scr: document.getElementById(m).classList.contains("hidden") }), m);
+      ok(`${T}：回小島 → mode 清空、畫面收起來`, back.mode === null && back.scr, JSON.stringify(back));
     }
     // ===== 2. 存檔重開讀回：等級、最佳紀錄（測試的 enterMode 會把最高級設回 Lv1，所以跟重開前比：一樣就是讀回來了；Lv1 拿 3 星會開 Lv2 上面已驗）=====
     const pre = await p.evaluate(() => ({ lvF: window.__zy.lv.fruit, lvH: window.__zy.lv.hop }));

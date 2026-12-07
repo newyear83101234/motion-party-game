@@ -22,19 +22,19 @@
   </script>
   <!-- 自己的程式一開頁就同時抓（高優先）：不然要等 zhuyin.js 下載完才知道要抓 ann/words/ui，再等它跑起來才抓 hub3d，
        一層等一層，線上 4Mbps 實測多卡約 3 秒（tools/zy-test/loadprofile.js）。網址要跟實際 import 的完全一樣（含 ?v=） -->
-  <link rel="modulepreload" href="js/zhuyin.js?v=49" fetchpriority="high">
+  <link rel="modulepreload" href="js/zhuyin.js?v=50" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-words.js" fetchpriority="high">
-  <link rel="modulepreload" href="js/zhuyin-ann.js?v=21" fetchpriority="high">
-  <link rel="modulepreload" href="js/zhuyin-ui.js?v=21" fetchpriority="high">
+  <link rel="modulepreload" href="js/zhuyin-ann.js?v=22" fetchpriority="high">
+  <link rel="modulepreload" href="js/zhuyin-ui.js?v=22" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-voice.js?v=8" fetchpriority="high">
-  <link rel="modulepreload" href="js/zhuyin-hub3d.js?v=23" fetchpriority="high">
+  <link rel="modulepreload" href="js/zhuyin-hub3d.js?v=24" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-weather.js?v=5">
   <link rel="modulepreload" href="js/zhuyin-clock.js?v=1">
   <link rel="modulepreload" href="js/zhuyin-ocean.js?v=4">
   <link rel="modulepreload" href="js/zhuyin-rewards.js?v=3" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-audio.js?v=6" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-plaza.js?v=1">
-  <link rel="modulepreload" href="js/zhuyin-stats.js?v=5">
+  <link rel="modulepreload" href="js/zhuyin-stats.js?v=6">
   <link rel="modulepreload" href="js/zhuyin-home.js?v=2" fetchpriority="high">
   <link rel="modulepreload" href="js/zhuyin-records.js?v=4">
   <link rel="modulepreload" href="js/zhuyin-mysongs.js?v=4">
@@ -51,7 +51,7 @@
     })();
   </script>
   <!-- 樣式表放在上面兩段 script 後面：classic script 會等前面的樣式表下載完才執行，放前面會卡住整頁解析 -->
-  <link rel="stylesheet" href="css/zhuyin.css?v=34">
+  <link rel="stylesheet" href="css/zhuyin.css?v=35">
   <link rel="stylesheet" href="css/zhuyin-bubble.css?v=3">
   <link rel="stylesheet" href="css/zhuyin-dress.css?v=1">
   <link rel="stylesheet" href="css/zhuyin-deliver.css?v=1">
@@ -63,8 +63,10 @@
   <link rel="stylesheet" href="css/zhuyin-tower.css?v=1">
   <link rel="stylesheet" href="css/zhuyin-home.css?v=1">   <!-- 10-31 v8 我的家：房子卡片、花園小舖、信件、錢包 -->
   <link rel="stylesheet" href="css/zhuyin-catch.css?v=1">   <!-- 11-01 v8 音符接接樂 -->
-  <link rel="stylesheet" href="css/zhuyin-fruit.css?v=2">   <!-- 11-10 v10 數學島：水果籃算算看 -->
-  <link rel="stylesheet" href="css/zhuyin-hop.css?v=2">   <!-- 11-10 v10 數學島：青蛙跳荷葉 -->
+  <link rel="stylesheet" href="css/zhuyin-fruit.css?v=3">   <!-- 11-10 v10 數學島：水果籃算算看 -->
+  <link rel="stylesheet" href="css/zhuyin-hop.css?v=3">   <!-- 11-10 v10 數學島：青蛙跳荷葉 -->
+  <link rel="stylesheet" href="css/zhuyin-pop.css?v=1">   <!-- 12-07 v12 數學島：射泡泡算算看 -->
+  <link rel="stylesheet" href="css/zhuyin-shop.css?v=1">   <!-- 12-07 v12 數學島：小商店 -->
   <link rel="stylesheet" href="css/zhuyin-records.css?v=3">   <!-- 11-01 v8 音符唱片行：唱片牆 -->
   <link rel="stylesheet" href="css/zhuyin-music.css?v=2">   <!-- 11-01 v8 音樂島：🗺️ 清單的音樂島那組（要排在 zhuyin.css 後面） -->
 </head>
@@ -150,6 +152,8 @@
       <button class="mode-card" data-mode="catch"><span class="big">🥁</span><span class="label">接接樂</span><span class="lock"></span></button>
       <button class="mode-card" data-mode="fruit"><span class="big">🍎</span><span class="label">水果籃</span><span class="lock"></span></button>
       <button class="mode-card" data-mode="hop"><span class="big">🐸</span><span class="label">跳荷葉</span><span class="lock"></span></button>
+      <button class="mode-card" data-mode="pop"><span class="big">🫧</span><span class="label">射泡泡</span><span class="lock"></span></button>
+      <button class="mode-card" data-mode="shop"><span class="big">🪙</span><span class="label">小商店</span><span class="lock"></span></button>
     </div>
     <!-- 11-01 頂端狀態列（阿葉「貼紙那排的數字可以列在最上方用比較小的圖示表示」；以前是左下一排大膠囊）：只有圖示＋數字（不用加注音的字）。
          3D 小島：橫式在上面第一排正中間、直式在第二排 🧭🗺️ 右邊；卡片選單（沒有 3D）排在卡片下面（css/zhuyin.css .sb-bar） -->
@@ -281,6 +285,15 @@
   <section id="hop" class="screen hidden">
     <div class="topbar"></div>
     <div id="hopRoot"></div>
+  </section>
+  <!-- 12-07 v12 數學島：🫧 射泡泡算算看 js/zhuyin-pop.js、🪙 小商店 js/zhuyin-shop.js -->
+  <section id="pop" class="screen hidden">
+    <div class="topbar"></div>
+    <div id="popRoot"></div>
+  </section>
+  <section id="shop" class="screen hidden">
+    <div class="topbar"></div>
+    <div id="shopRoot"></div>
   </section>
 
   <!-- ===== 挑戰燈塔（10-13，主島燈塔岬；js/zhuyin-tower.js 自己在 #towerRoot 裡建畫面：燈塔、排行榜、選名字、樓層開場、結算；愛心 HUD 掛在 body）===== -->
@@ -427,6 +440,6 @@
   <div id="flash" class="flash"></div>
 
   <div id="fx" class="fx"></div>
-  <script type="module" src="js/zhuyin.js?v=49"></script>
+  <script type="module" src="js/zhuyin.js?v=50"></script>
 </body>
 </html>

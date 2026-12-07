@@ -3,13 +3,13 @@
 // 八個模式：釣魚 / 點餐 / 積木 / 尋寶 / 翻牌 / 聲調氣球 / 打地鼠 / 跳跳蛙（後兩個 2026-10-10 加）。長期動力：貼紙圖鑑（每個詞一張貼紙）＋星星罐孵蛋（解鎖朋友）。
 // 設計依據：櫻木花道（遊戲設計）＋寧次（UI/UX）2026-09-09 審查報告；規格見 memory project-zhuyin-game.md
 import { WORDS, PHRASES, CATS, FRIENDS } from "./zhuyin-words.js";
-import { startAnnotate, missing as zMissing } from "./zhuyin-ann.js?v=21";
+import { startAnnotate, missing as zMissing } from "./zhuyin-ann.js?v=22";
 import { voiceUnlock, voiceSay, voiceStop, voiceSpeaking, voicePreload, voiceCtx, voiceBind, voiceHas } from "./zhuyin-voice.js?v=8";
 import A from "./zhuyin-audio.js?v=6";               // 音訊引擎：一個 AudioContext、music／sfx／voice／ambience 四條 bus（docs/zhuyin-v5-plan.md §5）
 import * as RW from "./zhuyin-rewards.js?v=3";   // 獎勵系統（扭蛋機）純邏輯
 import { createClock } from "./zhuyin-clock.js?v=1";   // 日夜時鐘（真實 30 分鐘＝小島一天）
 import { createPlaza, PLAZA_URL } from "./zhuyin-plaza.js?v=1";   // ?v 要跟 zhuyin.html 的 modulepreload 一樣；10-12 小島同樂廣場（全島合作目標；只送匿名加總）；PLAZA_URL：注音戰鬥陀螺的全島陀螺榜也送到同一個後端
-import * as ST from "./zhuyin-stats.js?v=5";          // 10-12 家長頁「玩了什麼」本機遊玩紀錄（?v 要跟 zhuyin.html 的 modulepreload 一樣；只存本機、不上傳、不進備份碼）
+import * as ST from "./zhuyin-stats.js?v=6";          // 10-12 家長頁「玩了什麼」本機遊玩紀錄（?v 要跟 zhuyin.html 的 modulepreload 一樣；只存本機、不上傳、不進備份碼）
 import * as HM from "./zhuyin-home.js?v=2";           // 10-31 v8 我的家：房子看星星長大、花園小舖、信箱（docs/zhuyin-v8-plan.md §3；3D 在 zhuyin-hub3d.js）
 import * as REC from "./zhuyin-records.js?v=4";       // 11-01 v8 第二批 音符唱片行：唱片牆、紀念唱片、小島音樂（docs/zhuyin-v8-plan.md §4；?v 要跟 zhuyin.html 的 modulepreload 一樣）
 startAnnotate();                                      // 畫面上每個國字自動加注音（阿葉 10-10）
@@ -34,7 +34,9 @@ const MODES = {                                     // 每模式：題數、解�
   grow: { rounds: 1, need: 30, intro: "吃對注音的小魚，長成大魚！", bgm: "bubble" },   // 11-01 小魚長大記（歸仁區北邊海洋館；大魚吃小魚；開場語由模組自己唸）   // 10-13 挑戰燈塔（爬塔，主島燈塔岬；開場語＝模組 LINES.intro，模組自己唸；docs/zhuyin-v6-plan.md §5）
   catch: { rounds: 1, need: 40, intro: "看旗子上的注音，用大鼓接住對的音符！", bgm: "calm" },   // 11-01 v8 音符接接樂（音樂島露天音樂台；need＝音樂島開放門檻；js/zhuyin-catch.js；docs/zhuyin-v8-plan.md §5）
   fruit: { rounds: 1, need: 0, intro: "看水果，算算看有幾顆！", bgm: "calm" },   // 11-10 v10 數學島水果攤（js/zhuyin-fruit.js；docs/zhuyin-math-plan.md §2；一開始就能玩）
-  hop: { rounds: 1, need: 0, intro: "幫青蛙算算看，會跳到哪一片荷葉！", bgm: "calm" },   // 11-10 v10 數學島荷花池（js/zhuyin-hop.js；§3）
+  hop: { rounds: 1, need: 0, intro: "幫青蛙算算看，會跳到哪一片荷葉！", bgm: "calm" },
+  pop: { rounds: 1, need: 0, intro: "射中答案的泡泡！", bgm: "bubble" },   // 12-07 v12 數學島：🫧 射泡泡算算看（js/zhuyin-pop.js；docs/zhuyin-math-plan.md §8.2）
+  shop: { rounds: 1, need: 0, intro: "買東西，算算看要幾元！", bgm: "calm" },   // 12-07 v12 數學島：🪙 小商店（js/zhuyin-shop.js；§8.3）   // 11-10 v10 數學島荷花池（js/zhuyin-hop.js；§3）
 };
 // 小島介紹卡／🗺️ 全部遊戲清單（10-12 阿葉：「點下去想看是哪些關卡時就直接進入了」「這樣會不知道還有哪些關卡」）：
 // name＝介紹卡的大標題（貓頭鷹唸「名字！」，tools/voice/build_lines.py 的 pick_ 台詞）；desc＝一句話說這裡玩什麼（給 5 歲聽得懂）；ico 沒寫＝用卡片的圖示；
@@ -58,15 +60,17 @@ const GAME_INFO = {
   catch: { name: "音符接接樂", short: "接接樂", ico: "🥁", desc: "看注音，用大鼓接住對的音符" },   // 11-01 v8 音樂島露天音樂台
   fruit: { name: "水果籃算算看", short: "水果籃", ico: "🍎", desc: "看水果掉進籃子、被小猴子拿走，算算看有幾顆" },   // 11-10 v10 數學島
   hop: { name: "青蛙跳荷葉", short: "跳荷葉", ico: "🐸", desc: "幫青蛙往前跳、往回跳，算算看停在哪一片" },
+  pop: { name: "射泡泡算算看", short: "射泡泡", ico: "🫧", desc: "看算式，射中寫著答案的泡泡" },   // 12-07 v12 數學島
+  shop: { name: "小商店", ico: "🪙", desc: "用一元、十元買東西，算算看要幾元" },
   gacha: { name: "扭蛋機", ico: "🎁", desc: "投扭蛋幣，抽寵物和禮物" },
   dress: { name: "寵物服裝店", short: "服裝店", ico: "🎀", desc: "幫寵物換上漂亮的衣服" },
   records: { name: "音符唱片行", short: "唱片行", ico: "💿", desc: "聽唱片、收集唱片，選小島的音樂" },   // 11-01 v8 音樂島：不是遊戲（不在 MODES）；介紹卡的大按鈕＝「💿 進唱片行」開唱片牆（照服裝店 dress 的接法）
 };
-const SELF_INTRO = new Set(["detective", "tops", "tower", "run", "grow", "fruit", "hop"]);   // 11-10 數學島：水果籃自己念開場（start 的 intro）、荷葉第一題有手指示範（主程式念的話會被第一題蓋掉）     // 模組自己唸教學（卡片／鍵盤等教學講完才出來）：主程式不唸 MODES.intro，免得念兩次
+const SELF_INTRO = new Set(["detective", "tops", "tower", "run", "grow", "fruit", "hop"]);   // 12-07 射泡泡、小商店不在這裡：主程式念 MODES.intro   // 11-10 數學島：水果籃自己念開場（start 的 intro）、荷葉第一題有手指示範（主程式念的話會被第一題蓋掉）     // 模組自己唸教學（卡片／鍵盤等教學講完才出來）：主程式不唸 MODES.intro，免得念兩次
 const endlessGames = {}; let endlessRun = null;            // 11-01 跑跑／小魚的引擎與這一局（nav() 很早就會用到，宣告放這裡；其他在「無限玩的兩款」那段）
 let catchMod = null, catchGame = null, catchRun = null;     // 11-01 v8 音符接接樂的模組、引擎、這一局的結果（nav() 會用到，宣告放這裡；其他在「音符接接樂」那段）
 const mathMods = {}, mathGames = {}; let mathRun = null;    // 11-10 v10 數學島兩款（fruit／hop）的模組、引擎、這一局的結果（其他在「數學島」那段）
-const isMath = m => m === "fruit" || m === "hop";
+const isMath = m => m === "fruit" || m === "hop" || m === "pop" || m === "shop";   // 12-07 v12 加射泡泡、小商店
 function isEndless(m) { return m === "run" || m === "grow"; }
 const TOPS_STARS = 5, TOPS_BANK = 999;                 // 注音戰鬥陀螺：玩一次扣 5 顆陀螺星星、第一次免費（10-31 阿葉「不用兌換券、直接用星星就可以玩」：拿掉陀螺券）；TOPS_BANK＝存檔清洗的上限
 // 陀螺詞句＝剛好 5 個國字（範圍 U+3400–U+9FFF，跟 js/zhuyin-ann.js 一樣）；用字碼組出來：原始碼裡不放範圍兩端的怪字（不然 tools/build_zhuyin_ui.py 會把它們當畫面文字收進字典）
@@ -77,7 +81,7 @@ const PRAISE = ["好棒！", "哇！", "就是它！", "太厲害了！", "你�
 const EGG_STARS = 10;                               // 星星罐滿幾顆孵一顆蛋
 // v6 難度等級（docs/zhuyin-v6-plan.md §1、§2）：主程式 7 個遊戲＋翻牌各有 Lv1–Lv5（Lv1＝原本的玩法）；存檔 zy{n}_lv。
 // 這兩個常數 loadSlot 開頁就會用到（cleanLv），所以放最上面；旋鈕表 LVP 在「出題」段
-const LV_MODES = ["fish", "order", "build", "hunt", "match", "tone", "whack", "frog", "catch", "fruit", "hop", "run"], LV_MAX = 5, lvMaxOf = m => (m === "fruit" || m === "hop" ? 10 : LV_MAX);   // 11-14 v11：數學島兩款 10 級（6～10＝一年級），其他仍 5 級；11-01 v8 音符接接樂也用這套五級徽章（星星由模組算：錯接 ≤1 3 星、≤3 2 星）；11-10 數學島兩款也是（第一次就答對 ≥9 題 3 星）
+const LV_MODES = ["fish", "order", "build", "hunt", "match", "tone", "whack", "frog", "catch", "fruit", "hop", "pop", "shop", "run"], LV_MAX = 5, lvMaxOf = m => (isMath(m) ? 10 : LV_MAX);   // 11-14 v11：數學島兩款 10 級（6～10＝一年級），其他仍 5 級；11-01 v8 音符接接樂也用這套五級徽章（星星由模組算：錯接 ≤1 3 星、≤3 2 星）；11-10 數學島兩款也是（第一次就答對 ≥9 題 3 星）
 const TOWER_MODES = ["fish", "order", "build", "hunt", "tone", "whack", "frog"];   // 爬塔（playFloor，§2.4）能用的短題遊戲
 
 // ---------- 注音解析與繪製 ----------
@@ -843,7 +847,7 @@ function hasWebGL() {                                 // Three.js r163 起只支
   try { const gl = document.createElement("canvas").getContext("webgl2"); if (!gl) return false; const x = gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); return true; } catch (e) { return false; }
 }
 function importHub() {
-  const url = "./zhuyin-hub3d.js?v=23";
+  const url = "./zhuyin-hub3d.js?v=24";
   if (window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("importmap")) return import(url);
   return new Promise((ok, no) => {                    // 舊 iPad（iOS 16.3 以前）不支援 importmap → 補 es-module-shims 再載
     const s = document.createElement("script"); s.src = "IMAGE/zy3d/vendor/es-module-shims/es-module-shims.js";
@@ -871,7 +875,7 @@ function initHub() {
     onBlank: () => PZ(() => homeUI.hideCard()),        // 點空白處＝我的家卡片收起來（跟介紹卡一樣）
     labels: { home: "我的家", gacha: { ico: "🎁", word: "扭蛋" }, dress: { ico: "🎀", word: "服裝店" }, detective: { word: "偵探社" }, tops: { word: "陀螺競技場" }, tower: { word: "挑戰燈塔" }, run: { word: "跑跑運動場" }, grow: { word: "海洋館" },   // 偵探社／陀螺競技場：浮標寫建築名（卡片選單的卡片寫短的「偵探」「陀螺」）
       catch: { word: "音樂台" }, records: { ico: "💿", word: "唱片行" },   // 11-01 v8 音樂島：露天音樂台（音符接接樂）、音符唱片行
-      fruit: { word: "水果攤" }, hop: { word: "荷花池" },   // 11-10 v10 數學島
+      fruit: { word: "水果攤" }, hop: { word: "荷花池" }, pop: { word: "泡泡亭" }, shop: { word: "小商店" },   // 11-10 v10 數學島；12-07 v12 泡泡亭、小商店
       signs: { rainbow: "彩虹島", town: "歸仁區", music: "音樂島", math: "數學島", main: "回小島" } } }))   // 10-12 橋頭路牌的字（11-01 加音樂島）
     .then(h => { if (settled) { h.dispose(); return null; } settled = true; hub = h; document.body.classList.add("hub3d"); initWeather(); PZ(() => { if (!mode) homeMenu(); else homeUI.push(); }); return h; },   // v8 我的家：小島好了才畫得出房子、播升級演出
       e => { if (!settled) { settled = true; hubFail(e && e.message || e); } return null; });
@@ -1379,7 +1383,7 @@ const LVP = {
   tone:  { five: [0, 1, 0, 0, 0], drift: [0, 0, 14, 9, 6], both: [0, 0, 0, 0, 1], hg: [0, 0, 12, 9.5, 7] },   // five＝單音節加輕聲選項（5 顆）；drift＝氣球飄過整片天空幾秒（0＝不飄）；both＝兩個字都可能改
   whack: { ok: [0.45, 0.4, 0.35, 0.3, 0.3], hits: [3, 3, 4, 4, 5], three: [0, 0, 1, 1, 1] },                // 正解冒出機率；每個目標敲幾下；three＝一開始就同時 3 隻（Lv1–2 照原本第 5 題起 3 隻）
   frog:  { pads: [0, 3, 3, 4, 4], hg: [0, 0, 6, 4.8, 3.5] },                                                   // 每排荷葉（0＝原本：第 1 題 2 片、之後 3 片）；沙漏每排秒數
-  fruit: {}, hop: {},                                   // 11-10 數學島：旋鈕在 js/zhuyin-math-core.js（沒有沙漏）
+  fruit: {}, hop: {}, pop: {}, shop: {},                // 11-10 數學島：旋鈕在 js/zhuyin-math-core.js（沒有沙漏）
   catch: { hg: [0, 0, 75, 80, 75] },                    // 11-01 v8 音符接接樂：旋鈕在 js/zhuyin-catch.js 的 LV（這裡只記整局沙漏秒數＝那邊的 hg，結算第一次開到 Lv3 才多說沙漏的那句）
 };
 const LV_PLAN = {                                       // 音節數比例（沒寫＝原本的 plan）
@@ -1400,8 +1404,10 @@ const LV_NEW = {
   tone:  { 2: "多了輕聲氣球！", 3: "氣球會飛了！還有金星沙漏！", 4: "氣球飛得更快！", 5: "兩個字的聲調都可能變！" },
   whack: { 2: "地鼠變狡猾了！", 3: "同時冒出三隻地鼠！", 4: "要敲四下才過關！", 5: "要敲五下才過關！" },
   frog:  { 2: "每排都有三片荷葉！", 3: "小心順序陷阱！還有金星沙漏！", 4: "四片荷葉，三個字的詞！", 5: "荷葉最多，要跳得更快！" },
-  fruit: { 2: "水果會變多喔！", 3: "小猴子來拿水果了！", 4: "有加也有減喔！", 5: "籃子會蓋起來，要記住有幾顆喔！", 6: "水果會變多喔！", 7: "放滿一盒，再放下一盒！", 8: "小猴子來拿水果了！", 9: "有加也有減喔！", 10: "一箱有十顆水果！" },   // 11-10 數學島（docs/zhuyin-math-plan.md §2、§3）
-  hop: { 2: "青蛙可以跳更遠了！", 3: "青蛙要往回跳囉！", 4: "往前跳、往回跳都有喔！", 5: "這次要算青蛙要跳幾下！", 6: "荷葉的數字變大了！", 7: "青蛙要往回跳囉！", 8: "往前跳、往回跳都有喔！", 9: "這次要算青蛙要跳幾下！", 10: "青蛙一次跳好幾格！" },   // 11-14 6～10 級＝一年級（docs/zhuyin-math-plan.md §7）；阿葉：不要再加配音 → 沒錄過的句子只顯示不念
+  fruit: { 2: "水果會變多喔！", 3: "小猴子來拿水果了！", 4: "有加也有減喔！", 5: "籃子會蓋起來，要記住有幾顆喔！", 6: "水果會變多喔！", 7: "放滿一盒，再放下一盒！", 8: "小猴子來拿水果了！", 9: "一箱有十顆水果！", 10: "十顆裝滿一箱，不夠就拆開一箱！" },   // 11-10 數學島（docs/zhuyin-math-plan.md §2、§3）
+  hop: { 2: "青蛙可以跳更遠了！", 3: "青蛙要往回跳囉！", 4: "往前跳、往回跳都有喔！", 5: "這次要算青蛙要跳幾下！", 6: "荷葉的數字變大了！", 7: "青蛙要往回跳囉！", 8: "往前跳、往回跳都有喔！", 9: "青蛙一次跳好幾格！", 10: "數字變得好大，跳過整十要停一下！" },
+  pop: { 2: "這次是減法喔！", 3: "有加也有減喔！", 4: "數字變大了！", 5: "數字變大了！", 6: "有加也有減喔！", 7: "數字變得好大！", 8: "數字變得好大！", 9: "數字變得好大！", 10: "最難的一級！" },   // 12-07 v12（6 級以上的字只顯示不念）
+  shop: { 2: "這次要找錢喔！", 3: "有買也有找錢喔！", 4: "十個一元可以換一個十元！", 5: "一個十元可以換十個一元！", 6: "有買也有找錢喔！", 7: "有十元也有一元！", 8: "錢變多了！", 9: "要換錢喔！", 10: "最難的一級！" },   // 11-14 6～10 級＝一年級（docs/zhuyin-math-plan.md §7）；阿葉：不要再加配音 → 沒錄過的句子只顯示不念
   run: { 2: RUN_LV[2], 3: RUN_LV[3], 4: RUN_LV[4], 5: RUN_LV[5] },   // 12-05 跑跑：沒有錄音的只顯示不念（老闆：語音從簡）
   catch: { 2: "接結尾一樣的音符！", 3: "音符會飄來飄去！還有金星沙漏！", 4: "聽聲音，接跟它押韻的音符！", 5: "接到一半會換目標喔！" },   // 11-01 v8 音符接接樂（docs/zhuyin-v8-plan.md §5.2）
 };
@@ -1539,7 +1545,7 @@ function nextQ() {
   if (!BOARD(mode) && idx >= round.length) return tower ? towerEnd(tower, false) : showResult();   // 爬塔局：不出一般結算，直接把結果交回爬塔
   saveResume();                                       // 每題開始前存一次：關掉平板也能從這題繼續
   wrongThisQ = 0; locked = false; curOpts = null; hintPulse(false); drawProgress();
-  ({ fish: buildFish, order: buildOrder, build: buildBuild, hunt: buildHunt, match: buildMatch, tone: buildTone, whack: buildWhack, frog: buildFrog, bubble: buildBubble, deliver: buildDeliver, detective: buildDetective, tops: buildTops, tower: buildTower, run: buildEndless, grow: buildEndless, catch: buildCatch, fruit: buildMath, hop: buildMath })[mode](round[idx]);
+  ({ fish: buildFish, order: buildOrder, build: buildBuild, hunt: buildHunt, match: buildMatch, tone: buildTone, whack: buildWhack, frog: buildFrog, bubble: buildBubble, deliver: buildDeliver, detective: buildDetective, tops: buildTops, tower: buildTower, run: buildEndless, grow: buildEndless, catch: buildCatch, fruit: buildMath, hop: buildMath, pop: buildMath, shop: buildMath })[mode](round[idx]);
   armIdle(); PZ(polishQ);
 }
 // 答對：金星（一次對）/ 銀星（錯過再對）；連對音高照大調音階往上爬（A1）＋更多星星；連對 3、6 題、全對有分等級的稱讚（A12）
@@ -2303,7 +2309,7 @@ function catchWin(r) {
 
 // ---------- 11-10 v10 數學島兩款（docs/zhuyin-math-plan.md）：🍎 水果籃算算看 js/zhuyin-fruit.js、🐸 青蛙跳荷葉 js/zhuyin-hop.js ----------
 // 第一次玩才載；出題共用 js/zhuyin-math-core.js。一局 10 題、不會輸；星星由模組算（第一次就答對 ≥9 題 3 星、≥7 題 2 星），走五級徽章（LV_MODES）。沒有貼紙。
-const MATH_SRC = { fruit: ["./zhuyin-fruit.js?v=3", "createFruitGame"], hop: ["./zhuyin-hop.js?v=3", "createHopGame"] };
+const MATH_SRC = { fruit: ["./zhuyin-fruit.js?v=4", "createFruitGame"], hop: ["./zhuyin-hop.js?v=4", "createHopGame"], pop: ["./zhuyin-pop.js?v=1", "createPopGame"], shop: ["./zhuyin-shop.js?v=1", "createShopGame"] };
 const importMath = m => mathMods[m] || (mathMods[m] = import(MATH_SRC[m][0]).catch(e => { mathMods[m] = null; throw e; }));
 function ensureMathGame(m, mod) {
   if (!mathGames[m]) mathGames[m] = mod[MATH_SRC[m][1]]($(m + "Root"), {

@@ -84,6 +84,8 @@ const DEFS = [
   { mode: "tower", x: BC(3) + 2.0, z: BC(0) - 2.0, door: [0, 1], ex: [-0.9, 0.9, -0.9, 0.9], lockDist: 0.95, spot: "lighthouse" },   // 10-13 挑戰燈塔＝燈塔岬那座燈塔（景點 SPOTS 的 lighthouse 蓋好後，startDef 把燈塔本體搬進 pivot；門口小路、草地台階、小屋照舊是景點的）
   { mode: "fruit", isle: "math", x: MA.x - 1.3, z: MA.z - 2.65, door: [0, 1], ex: [-1.0, 1.3, -0.75, 0.85], lockDist: 1.0 },   // v10 🍎 水果攤（數學島北排西邊；門朝南接環狀小路北段；攤子東邊站一隻小猴子）：need 0，一開始就能玩
   { mode: "hop", isle: "math", x: MA.x + 1.35, z: MA.z - 2.65, door: [0, 1], ex: [-1.35, 1.35, -1.05, 0.95], lockDist: 1.0 },   // v10 🐸 荷花池（數學島北排東邊；池子前緣就在小路旁）
+  { mode: "pop", isle: "math", x: MA.x - 1.3, z: MA.z + 0.62, door: [0, 1], ex: [-0.85, 0.85, -0.85, 0.8], lockDist: 0.9 },   // 12-07 v12 🫧 泡泡亭（數學島環狀小路「裡面」西邊；門朝南接環狀小路南段）
+  { mode: "shop", isle: "math", x: MA.x - 0.75, z: MA.z + 3.4, door: [0, -1], ex: [-0.85, 0.85, -0.7, 0.75], lockDist: 0.9 },  // 12-07 v12 🪙 小商店（環狀小路南段外面的南邊草地；正面朝鏡頭、門口在背後接環狀小路。鏡頭從東南看：u−v 相近的東西會疊在一起，小商店、泡泡亭、水果攤三棟的 u−v 要錯開）
 ].map(d => ({ ...d, x: d.x ?? BC(d.bx), z: d.z ?? BC(d.bz) }));
 const isleOf = d => d.isle || "main";
 const MAIN_DEFS = DEFS.filter(d => !d.isle);
@@ -109,6 +111,8 @@ const LAYOUT = {   // [box x0,x1,y0,y1,z0,z1]、[anchor x,y,z]、[body x,y,z]（
   tower: [[-0.6, 0.6, 0, 3.7, -0.6, 0.6], [0, 3.85, 0], [0, 1.4, 0]],   // 10-13 燈塔（原點＝燈塔底；台地高 0.3、燈罩頂約 3.7）
   fruit: [[-0.85, 1.25, 0, 2.03, -0.5, 0.75], [0, 2.15, -0.17], [0.1, 0.7, 0.05]],   // v10 水果攤（含東邊的小猴子；浮標放棚子上那支 🍎 圓牌上）
   hop: [[-1.25, 1.25, 0, 1.27, -0.92, 0.92], [0.1, 1.39, -0.78], [0, 0.3, 0]],      // v10 荷花池（池子扁平；浮標放在後面那支 🐸 圓牌上）
+  pop: [[-0.7, 0.7, 0, 1.75, -0.6, 0.6], [0, 1.95, -0.1], [0, 0.6, 0]],               // 12-07 v12 泡泡亭
+  shop: [[-0.75, 0.75, 0, 1.6, -0.55, 0.6], [0.1, 1.2, 0.25], [0, 0.6, 0]],             // 12-07 v12 小商店
 };
 // 景點（沒有浮標、點了沒反應）
 const SPOTS = [
@@ -193,6 +197,7 @@ const texMats = {};                                    // 共用貼圖材質（�
 function texMat(key, make) { return texMats[key] || (texMats[key] = new THREE.MeshLambertMaterial({ map: make() })); }
 const deckMat = () => texMat("deck", () => { const t = canvasTex(64, 64, (g, w, h) => { g.fillStyle = "#c98a55"; g.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? "#bf7f4b" : "#d39663"; g.fillRect(0, i * 8, w, 7); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; });
 const solarMat = () => texMat("solar", () => canvasTex(64, 64, (g, w, h) => { g.fillStyle = "#2f4f8f"; g.fillRect(0, 0, w, h); g.strokeStyle = "#8fb0e0"; g.lineWidth = 2; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 16, 0); g.lineTo(i * 16, h); g.moveTo(0, i * 16); g.lineTo(w, i * 16); g.stroke(); } }));
+function numMat(t, bg) { return texMat("num" + t + bg, () => canvasTex(128, 128, g => { g.fillStyle = "#ffffff"; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill(); g.fillStyle = bg; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.fill(); g.font = `900 ${t.length > 1 ? 58 : 72}px "Arial Rounded MT Bold","Segoe UI",Arial,sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round"; g.lineWidth = 8; g.strokeStyle = "rgba(45,35,70,0.55)"; g.strokeText(t, 64, 68); g.fillStyle = "#ffffff"; g.fillText(t, 64, 68); })); }   // 12-07 v12 數字圓牌（signMat 的字沒有另外上色，數字會跟底色一樣看不見）
 function signMat(icon, bg) { return texMat("sign" + icon + bg, () => canvasTex(128, 128, (g, w) => { g.fillStyle = "#ffffff"; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill(); g.fillStyle = bg; g.beginPath(); g.arc(64, 64, 52, 0, 7); g.fill(); g.font = `66px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(icon, 64, 70); })); }
 
 // 鎖住（未解鎖）＝灰階：shader 最後一步把顏色往灰拉
@@ -1462,6 +1467,79 @@ async function buildFruitStall(d, p) {
   maTickers.push(t => { const w = t % 4.2, wave = w < 1.3 ? Math.sin(w / 1.3 * Math.PI * 3) : 0; arm.rotation.z = -0.55 + wave * 0.38; body.position.y = Math.abs(Math.sin(t * 2.4)) * 0.018; body.rotation.z = Math.sin(t * 1.2) * 0.05; });
   return st;
 }
+// ----- 12-07 v12 🫧 泡泡亭（數學島環狀小路裡面西邊）：淺藍圓台＋一台泡泡發射砲（底座＋斜斜往上的砲管）＋頭上幾顆寫著數字的泡泡（會上下飄；maTickers）；
+//       後面一支 🫧 圓牌（朝鏡頭；浮標放它上面）-----
+async function buildBubbleKiosk(d, p) {
+  const g = new THREE.Group(); p.add(g);
+  vm(cyl(0.62, 0.66, 0.1, 28), "#bfe8f7", { y: 0.05, parent: g });                                     // 圓台
+  vm(cyl(0.64, 0.64, 0.03, 28), "#ffffff", { y: 0.11, parent: g, shadow: false });                     // 圓台白邊
+  const gun = new THREE.Group(); gun.position.set(0, 0.11, 0.08); gun.rotation.y = CAM_YAW; g.add(gun); // 發射砲（正面朝鏡頭）
+  vm(cyl(0.26, 0.3, 0.24, 18), "#6f7ff2", { y: 0.12, parent: gun });                                    // 底座
+  vm(new THREE.SphereGeometry(0.2, 16, 12), "#8ea0ff", { y: 0.28, parent: gun }).scale.set(1, 0.8, 1);   // 圓頭
+  vm(cyl(0.08, 0.1, 0.42, 14), "#ffd84d", { y: 0.52, z: -0.02, rx: -0.22, parent: gun });               // 砲管（往上、稍微往後斜）
+  vm(cyl(0.105, 0.105, 0.05, 14), "#ff8a3d", { y: 0.72, z: -0.07, rx: -0.22, parent: gun, shadow: false });   // 砲口一圈
+  vm(new THREE.SphereGeometry(0.1, 12, 10), "#ff8fc8", { y: 0.82, z: -0.1, parent: gun, shadow: false });     // 砲口正要射出去的那顆泡泡
+  for (const s of [-1, 1]) vm(new THREE.SphereGeometry(0.032, 8, 6), "#2b2230", { x: s * 0.08, y: 0.3, z: 0.18, parent: gun, shadow: false });   // 圓頭上的眼睛（可愛一點）
+  const sg = new THREE.Group(); sg.position.set(-0.45, 0, -0.38); sg.rotation.y = CAM_YAW; g.add(sg);   // 🫧 圓牌
+  vm(box(0.05, 1.3, 0.05), "#8a5a3c", { y: 0.65, parent: sg, shadow: false });
+  vm(cyl(0.29, 0.29, 0.04, 22).rotateX(Math.PI / 2), "#8a5a3c", { y: 1.5, z: -0.025, parent: sg });
+  sign(sg, "🫧", "#bfe8f7", 0, 1.5, 0.0, 0);
+  // 頭上飄的數字泡泡（半透明圓球＋前面一張數字圓牌；整組會動）
+  const fl = new THREE.Group(); fl.userData.dyn = true; p.add(fl);
+  const glass = new THREE.MeshLambertMaterial({ color: "#d8f3ff", transparent: true, opacity: 0.4 });
+  const BUB = [[-0.4, 1.3, 0.05, "3", "#ff6b6b"], [0.12, 1.62, -0.2, "7", "#4fb6f0"], [0.48, 1.22, 0.1, "10", "#7ad66b"]];
+  const bobs = BUB.map(([x, y, z, t, c], k) => {
+    const b = new THREE.Group(); b.position.set(x, y, z); fl.add(b);
+    mesh(new THREE.SphereGeometry(0.2, 16, 12), glass, { parent: b, shadow: false });
+    const face = new THREE.Group(); face.rotation.y = CAM_YAW; b.add(face);
+    mesh(new THREE.CircleGeometry(0.18, 20), numMat(t, c), { z: 0.205, parent: face, shadow: false });
+    return { b, y, k };
+  });
+  blob(d.x, d.z + 0.05, 0.75, 0);
+  maTickers.push(t => { for (const o of bobs) o.b.position.y = o.y + Math.sin(t * 1.6 + o.k * 1.7) * 0.06; });
+  return g;
+}
+// ----- 12-07 v12 🪙 小商店（數學島環狀小路裡面東邊）：木頭櫃台＋藍黃條紋遮陽棚＋櫃台上三樣玩具（盒子、球、小車）＋一台收銀機；
+//       棚子上一面金色大硬幣「10」（會慢慢轉；maTickers）、攤前一隻粉紅小豬撲滿 -----
+async function buildCoinShop(d, p) {
+  const st = new THREE.Group(); p.add(st);
+  const W = 1.25, D = 0.5, H = 0.5, Z = -0.05, top = H + 0.05;
+  vm(rbox(W, H, D, 0.03), "#d9a066", { y: H / 2, z: Z, parent: st });                                 // 櫃台
+  vm(box(W + 0.02, 0.08, D + 0.02), "#4fb6f0", { y: H * 0.62, z: Z, parent: st });                     // 藍色腰帶
+  vm(box(W + 0.08, 0.05, D + 0.1), "#8a5a3c", { y: H + 0.025, z: Z, parent: st });                      // 檯面
+  vm(box(0.24, 0.2, 0.2), "#ff8fc8", { x: -0.42, y: top + 0.1, z: Z, parent: st });                    // 玩具盒
+  vm(box(0.26, 0.04, 0.04), "#ffd84d", { x: -0.42, y: top + 0.1, z: Z + 0.105, parent: st, shadow: false });   // 盒子上的緞帶
+  vm(new THREE.SphereGeometry(0.1, 14, 10), "#ff6b6b", { x: -0.1, y: top + 0.1, z: Z + 0.02, parent: st });     // 小球
+  vm(box(0.22, 0.08, 0.12), "#7ad66b", { x: 0.18, y: top + 0.07, z: Z + 0.02, parent: st });                    // 小車車身
+  for (const x of [0.1, 0.26]) vm(cyl(0.035, 0.035, 0.14, 10).rotateX(Math.PI / 2), "#2b2230", { x, y: top + 0.035, z: Z + 0.02, parent: st, shadow: false });   // 小車輪子
+  vm(rbox(0.26, 0.18, 0.22, 0.02), "#9aa7c0", { x: 0.46, y: top + 0.09, z: Z - 0.02, parent: st });             // 收銀機
+  vm(box(0.2, 0.08, 0.02), "#2fb39a", { x: 0.46, y: top + 0.2, z: Z - 0.1, rx: -0.4, parent: st, shadow: false });   // 收銀機小螢幕
+  for (const [x, z, h] of [[-W / 2 + 0.05, Z + D / 2 - 0.03, 1.12], [W / 2 - 0.05, Z + D / 2 - 0.03, 1.12], [-W / 2 + 0.05, Z - D / 2 + 0.04, 1.3], [W / 2 - 0.05, Z - D / 2 + 0.04, 1.3]])
+    vm(cyl(0.025, 0.03, h - top, 6), "#f4f1ea", { x, y: top + (h - top) / 2, z, parent: st, shadow: false });   // 四根柱子（前低後高）
+  const AL = D + 0.4, AR = 0.3, ay = 1.23, az = Z + 0.06;                                               // 遮陽棚：藍黃條紋
+  mesh(box(W + 0.22, 0.035, AL), texMat("awnShop", () => stripeTex("#fff4c2", "#4fb6f0", 6)), { y: ay, z: az, rx: AR, parent: st });
+  const vy = ay - Math.sin(AR) * AL / 2 - 0.05, vz = az + Math.cos(AR) * AL / 2;
+  vm(box(W + 0.22, 0.09, 0.03), "#4fb6f0", { y: vy, z: vz, parent: st, shadow: false });
+  // 棚子上的金色大硬幣（印 10；會慢慢轉）
+  const cg = new THREE.Group(); cg.position.set(0.42, 1.42, Z - 0.12); cg.userData.dyn = true; p.add(cg);
+  vm(box(0.05, 0.2, 0.05), "#8a5a3c", { y: -0.22, parent: cg, shadow: false });
+  const coin = new THREE.Group(); cg.add(coin);
+  vm(cyl(0.27, 0.27, 0.06, 26).rotateX(Math.PI / 2), "#e9b638", { parent: coin });
+  for (const s of [-1, 1]) mesh(new THREE.CircleGeometry(0.2, 22), numMat("10", "#e9a81e"), { z: s * 0.032, ry: s < 0 ? Math.PI : 0, parent: coin, shadow: false });
+  // 攤前地上的小豬撲滿（正面朝鏡頭）
+  const pig = new THREE.Group(); pig.position.set(-0.55, 0, 0.52); pig.rotation.y = CAM_YAW; st.add(pig);
+  vm(new THREE.SphereGeometry(0.17, 14, 10), "#ffb3cf", { y: 0.19, parent: pig }).scale.set(1.15, 1, 1);
+  vm(cyl(0.07, 0.07, 0.06, 12).rotateX(Math.PI / 2), "#ff8fb8", { y: 0.2, z: 0.18, parent: pig });           // 鼻子
+  for (const s of [-1, 1]) {
+    vm(new THREE.ConeGeometry(0.05, 0.08, 6), "#ff8fb8", { x: s * 0.09, y: 0.36, parent: pig, shadow: false });   // 耳朵
+    vm(new THREE.SphereGeometry(0.02, 8, 6), "#2b2230", { x: s * 0.07, y: 0.27, z: 0.14, parent: pig, shadow: false });
+    for (const z of [-0.07, 0.07]) vm(cyl(0.03, 0.03, 0.06, 8), "#ff8fb8", { x: s * 0.1, y: 0.03, z, parent: pig, shadow: false });
+  }
+  vm(box(0.08, 0.015, 0.02), "#7d3a55", { y: 0.36, parent: pig, shadow: false });                         // 投幣口
+  blob(d.x, d.z + 0.05, 0.8, 0); blob(d.x - 0.55, d.z + 0.52, 0.4, 0);
+  maTickers.push(t => { coin.rotation.y = Math.sin(t * 0.9) * 0.9; });
+  return st;
+}
 // ----- v10 🐸 荷花池（數學島北排東邊）：扁圓的池子（淺藍外圈、深一點的中間）＋一圈圓石、五片荷葉（缺一角）＋兩朵粉紅荷花、後面幾根香蒲；
 //       後面中間一支 🐸 圓牌（朝鏡頭；浮標放它上面）；前面那片荷葉上一隻綠色青蛙（正面朝鏡頭，每幾秒跳一下；maTickers）-----
 async function buildLotusPond(d, p) {
@@ -1503,7 +1581,7 @@ async function buildLotusPond(d, p) {
   return g;
 }
 const BUILDERS = { fish: buildFish, order: buildOrder, build: buildBuild, hunt: buildHunt, match: buildMatch, tone: buildTone, whack: buildWhack, frog: buildFrog, bubble: buildBubble, gacha: buildGacha, deliver: buildDepot, dress: buildDress, detective: buildSleuth, tops: buildArena, tower: buildBeacon, run: buildStadium, grow: buildAquarium, records: buildRecords, catch: buildBandstand,
-  fruit: buildFruitStall, hop: buildLotusPond };   // v10 數學島
+  fruit: buildFruitStall, hop: buildLotusPond, pop: buildBubbleKiosk, shop: buildCoinShop };   // v10 數學島
 // 10-13 挑戰燈塔：燈塔本體是景點 lighthouse 蓋的（startDef 已經搬進 pivot），這裡只回傳 pivot（量大小、合併用）
 async function buildBeacon(d, p) { return p; }
 
@@ -3152,8 +3230,8 @@ const ma = { awake: 0, bridge: null, nodes: 0, monkey: null, frog: null };
 const maTickers = [], maStatics = [];
 const maActive = () => town.place === "math" || performance.now() < ma.awake;
 const toMa = (u, v) => [MA.x + u, MA.z + v];            // 區域座標 → 世界座標
-const MA_SPOT = [0.3, 3.35];                            // __hub3d.isleScreen("math")：南岸一塊空地（不種樹）
-const MA_ABACUS = [-1.15, 0.55], MA_EQ = [0.95, 0.55];   // 環裡：大算盤、數字積木「1＋2＝3」（區域座標）
+const MA_SPOT = [-2.0, 3.1];                            // __hub3d.isleScreen("math")：南岸一塊空地（不種樹）
+const MA_ABACUS = [1.15, 0.6], MA_EQ = [2.0, 3.15];   // 12-07 v12：大算盤留在環裡東邊、數字積木「1＋2＝3」搬到南邊草地東側（環裡西邊蓋了泡泡亭、南邊草地蓋了小商店）（區域座標）
 const MA_COLORS = ["#ff6b6b", "#ffa24c", "#ffd84d", "#7ad66b", "#4fb6f0", "#6f7ff2", "#b583f2", "#ff8fc8", "#3fc7a6", "#ff8a3d"];   // 數字 1～10 的積木顏色
 const maLoopD = (x, z) => { const L = MA_LOOP; return Math.abs(sdRoundBox(x - MA.x - (L.u0 + L.u1) / 2, z - MA.z - (L.v0 + L.v1) / 2, (L.u1 - L.u0) / 2, (L.v1 - L.v0) / 2, L.rc)); };
 // 字的貼圖集：cells＝[{ txt, bg, fw, fh, rot }]（fw×fh＝要貼的那一面多寬多高：格子照這個長寬比畫，字不會被拉長；rot＝字轉幾度）→ 排好、畫好，回傳材質；每格多了 u0 u1 v0 v1
@@ -3243,15 +3321,19 @@ function buildMath() {
   const T = e => { e.ma = true; return e; }, V2 = (u, v) => new THREE.Vector2(MA.x + u, MA.z + v), W = (u, v) => node(MA.x + u, MA.z + v), ring = [], vj = -MA.z;   // vj：橋（世界 z=0）在區域座標的 v
   const arc = (ac, bc, a0, a1) => { const pts = []; for (let k = 0; k <= 6; k++) { const a = a0 + (a1 - a0) * k / 6; pts.push(V2(ac + Math.cos(a) * rc, bc + Math.sin(a) * rc)); } ring.push(T(edge(node(pts[0].x, pts[0].y), node(pts[6].x, pts[6].y), pts))); };
   const chain = pts => { for (let i = 1; i < pts.length; i++) ring.push(T(edge(W(...pts[i - 1]), W(...pts[i])))); };
-  const [fd, hd] = ["fruit", "hop"].map(m => DEFS.find(q => q.mode === m));
+  const [fd, hd, pd, sd] = ["fruit", "hop", "pop", "shop"].map(m => DEFS.find(q => q.mode === m));
   chain([[L.u0, vj], [L.u0, L.v0 + rc]]); arc(L.u0 + rc, L.v0 + rc, Math.PI, Math.PI * 1.5);
   chain([[L.u0 + rc, L.v0], [fd.x - MA.x, L.v0], [hd.x - MA.x, L.v0], [L.u1 - rc, L.v0]]); arc(L.u1 - rc, L.v0 + rc, -Math.PI / 2, 0);
   chain([[L.u1, L.v0 + rc], [L.u1, L.v1 - rc]]); arc(L.u1 - rc, L.v1 - rc, 0, Math.PI / 2);
-  chain([[L.u1 - rc, L.v1], [L.u0 + rc, L.v1]]); arc(L.u0 + rc, L.v1 - rc, Math.PI / 2, Math.PI);
+  chain([[L.u1 - rc, L.v1], [sd.x - MA.x, L.v1], [pd.x - MA.x, L.v1], [L.u0 + rc, L.v1]]); arc(L.u0 + rc, L.v1 - rc, Math.PI / 2, Math.PI);
   chain([[L.u0, L.v1 - rc], [L.u0, vj]]);
   for (const d of [fd, hd]) {                                                              // 門口：環狀小路北段往北一小段
     const n = graph.nodes.get(nkey(d.x, MA.z + L.v0)), dn = node(d.x, MA.z + L.v0 - (PW + 0.2)); dn.door = d; d.doorNode = dn; T(edge(n, dn, null, true));
     if (d === fd) rect(d.x - 0.3, d.x + 0.3, d.z + 0.42, MA.z + L.v0 - PW + 0.02, 0.03, PATH);   // 水果攤正前方到小路的石板（荷花池的池邊就在小路旁，不用）
+  }
+  for (const [d, k] of [[pd, -1], [sd, 1]]) {                                              // 12-07 v12：泡泡亭（環裡）門口＝環狀小路南段往北一小段；小商店（南邊草地）門口＝往南一小段；各一塊石板
+    const n = graph.nodes.get(nkey(d.x, MA.z + L.v1)), dn = node(d.x, MA.z + L.v1 + k * (PW + 0.2)); dn.door = d; d.doorNode = dn; T(edge(n, dn, null, true));
+    if (k < 0) rect(d.x - 0.28, d.x + 0.28, d.z + 0.55, MA.z + L.v1 - PW + 0.02, 0.03, PATH); else rect(d.x - 0.28, d.x + 0.28, MA.z + L.v1 + PW - 0.02, d.z - 0.45, 0.03, PATH);
   }
   const nB = node(xb, 0), gate = T(edge(mainE, nB)); gate.maGate = true; T(edge(nB, W(L.u0, vj)));
   ma.nodes = [...graph.nodes.values()].filter(n => n.edges.some(e => e.ma)).length;
@@ -3259,7 +3341,7 @@ function buildMath() {
   const tot = ring.reduce((a, e) => a + e.len, 0), at = s => { for (const e of ring) { if (s <= e.len) return edgePoint(e, s, {}); s -= e.len; } return edgePoint(ring[ring.length - 1], ring[ring.length - 1].len, {}); };
   for (let k = 0; k < 10; k++) {
     let s = (k + 0.5) * tot / 10, q = at(s);
-    for (let tries = 0; tries < 3 && [fd, hd].some(d => Math.hypot(q.x - d.x, q.z - (MA.z + L.v0)) < 0.5); tries++) { s += 0.5; q = at(s); }
+    for (let tries = 0; tries < 3 && [[fd, L.v0], [hd, L.v0], [pd, L.v1], [sd, L.v1]].some(([d, v]) => Math.hypot(q.x - d.x, q.z - (MA.z + v)) < 0.5); tries++) { s += 0.5; q = at(s); }
     mesh(maBlockGeo(TILE, 0.02, TILE, tl[k], null), am, { x: q.x, y: 0.04, z: q.z, parent: g, shadow: false });
   }
   // ----- 大算盤（環裡西邊，正面朝鏡頭）：木框＋五排珠子（第 n 排有 n 顆撥到左邊：像正在數）-----
@@ -4590,7 +4672,7 @@ let builtOk = null; const builtP = new Promise(r => { builtOk = r; });
 async function loadRest() {
   if (dead) { builtOk(); return; }
   try {
-    const order = ["fish", "order", "build", "gacha", "hunt", "match", "tone", "whack", "frog", "bubble", "deliver", "dress", "detective", "tops", "tower", "run", "grow", "records", "catch", "fruit", "hop"];   // v10 數學島兩棟排最後
+    const order = ["fish", "order", "build", "gacha", "hunt", "match", "tone", "whack", "frog", "bubble", "deliver", "dress", "detective", "tops", "tower", "run", "grow", "records", "catch", "fruit", "hop", "pop", "shop"];   // v10 數學島兩棟排最後
     await Promise.all([
       ...order.map((m, i) => buildDef(DEFS.find(d => d.mode === m), BUILDERS[m], i * 90).catch(e => console.warn("[hub3d] 建築載入失敗", m, e))),
       buildSpotsKenney().catch(e => console.warn("[hub3d] 景點載入失敗", e)),
@@ -4736,14 +4818,14 @@ if (DEBUG) window.__hub3d = {
   muRoute() { const S = graph.edges.find(q => q.muBridge), A = [...graph.nodes.values()].find(n => !n.door && Math.hypot(n.x, n.z) < 0.01 + RR && n.edges.length > 1), dn = DEFS.find(d => d.mode === "catch").doorNode; if (!S || !A || !dn) return null; const p = routePath(A, dn); return p ? p.length : 0; },
   // v10 數學島：人在哪、動畫在跑沒、兩棟蓋好沒（[fruit, hop]）、門口接到路沒、路網節點數（e.ma）、斷頭路、在島上走的寵物、猴子／青蛙在不在
   math() {
-    const md = ["fruit", "hop"].map(m => DEFS.find(d => d.mode === m)), ns = [...graph.nodes.values()].filter(n => n.edges.some(e => e.ma));
+    const md = ["fruit", "hop", "pop", "shop"].map(m => DEFS.find(d => d.mode === m)), ns = [...graph.nodes.values()].filter(n => n.edges.some(e => e.ma));
     return { place: town.place, active: maActive(), defs: md.map(d => !!(d && d.ready)), locked: md.filter(d => d.locked).map(d => d.mode), doors: md.map(d => !!(d.doorNode && d.doorNode.edges.length)),
       nodes: ns.length, deadEnds: ns.filter(n => n.edges.length === 1 && !n.door).map(n => [n.x, n.z]), bridge: !!ma.bridge, monkey: !!ma.monkey, frog: !!ma.frog,
       petsOnMath: agents.filter(a => a.kind === "pet" && a.e && sdMath(a.x, a.z) < 0).length, carsOnMath: agents.filter(a => a.kind === "car" && a.e && a.e.ma).length,
       off: [+town.off.x.toFixed(2), +town.off.y.toFixed(2)], zoom: +user.zoom.toFixed(3), sun: [+sun.target.position.x.toFixed(2), +sun.target.position.z.toFixed(2)] };
   },
-  // 路網從主島中央圓環走得到數學島兩棟的門口嗎：回傳 [水果攤, 荷花池] 各要走幾段（null＝走不到）
-  maRoute() { const A = [...graph.nodes.values()].find(n => !n.door && Math.abs(Math.hypot(n.x, n.z) - RR) < 0.01 && n.edges.length > 1); return ["fruit", "hop"].map(m => { const dn = DEFS.find(d => d.mode === m).doorNode; const p = A && dn ? routePath(A, dn) : null; return p ? p.length : null; }); },
+  // 路網從主島中央圓環走得到數學島四棟的門口嗎：回傳 [水果攤, 荷花池, 泡泡亭, 小商店] 各要走幾段（null＝走不到）
+  maRoute() { const A = [...graph.nodes.values()].find(n => !n.door && Math.abs(Math.hypot(n.x, n.z) - RR) < 0.01 && n.edges.length > 1); return ["fruit", "hop", "pop", "shop"].map(m => { const dn = DEFS.find(d => d.mode === m).doorNode; const p = A && dn ? routePath(A, dn) : null; return p ? p.length : null; }); },
   maScreen(k) { const B = ma.bridge, [x, y, z] = k === "bridge" && B ? [(B.xa + B.xb) / 2, B.yA((B.xa + B.xb) / 2), 0] : [MA.x + MA_SPOT[0], 0, MA.z + MA_SPOT[1]]; _v.set(x, y, z).project(camera); return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight }; },
   lockScreen(m) { const d = DEFS.find(x => x.mode === m), L = d.lockSpot; if (!L) return null; _v.set(d.x + L.x, L.y + 0.3, d.z + L.z).project(camera); return { x: (_v.x + 1) / 2 * innerWidth, y: (1 - _v.y) / 2 * innerHeight }; },   // 施工路障在螢幕上的位置（截圖檢查穿模用）
   finger: () => !!finger,

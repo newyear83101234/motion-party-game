@@ -10,6 +10,9 @@
 // v11（11-14，§7.3、§7.5）G1～G6：6～10 級各玩一局到 onWin（荷葉數字＝base + i×step、青蛙站在 a、答對停在 c、答錯示範後點對才過、right 只算第一次）、
 //   把起點算進去的錯在 base≠0／step≠1 也判得對、Lv9 數字鈕、Lv10 三種跳法＋腳印標數字＋跳出「＋5」「－10」、跳出的數字不念、換題數字有動畫、整十地標、
 //   手指示範每級每次開機一次、三種尺寸（1024×768、768×1024、844×390）不重疊不超出、6 級以上念的每一句都在 voice/gemini_d/manifest.json 裡。
+// v12（12-07，§8）：9 級＝原 10 級（跳著數）、原 9 級（要跳幾下數字鈕）拿掉；10 級新＝二位數 ± 一位數跨整十（中繼站停頓、腳印兩色、按十分段的池塘底）。
+//   G8：中繼站停頓真的發生、腳印兩色數量對、荷葉視窗 0～100、數字飛進 ？＋星星、稱讚每 2～3 題（只念 PRAISE、守門擋沒錄音的）、
+//   第二次發呆自動示範（不算錯、right 照拿）、跳超過 5 下第 6 下起變快（示範不變）、連對 5 吐泡泡、第 5 題進度閃一下。
 // 網址：環境變數 ZY_URL（例：http://127.0.0.1:8772/zhuyin.html）→ 同一台伺服器的 tools/zy-test/hop-harness.html。瀏覽器一律靜音（lib.js）。
 // 截圖存到 %TEMP%\zy-hop-shots\。⚠️ 一次只跑這一支。
 const path = require("path"), fs = require("fs");
@@ -26,7 +29,7 @@ const eqT = q => `${ZH[q.a]}${q.op === "+" ? "加" : "減"}${ZH[q.b]}等於${ZH[
 const starsOf = r => (r >= 9 ? 3 : r >= 7 ? 2 : 1);
 const LN = { notStart: "青蛙站的這片不算，跳出去才算一下", howTo: "點青蛙最後停的那一片喔", together: "我們一起跳跳看", tapGlow: "點發亮的那一片喔" };
 
-async function open(browser, q = "", { w = 1180, h = 820, reduced = false } = {}) {
+async function open(browser, q = "", { w = 1180, h = 820, reduced = false, speed = SPEED } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: reduced ? "reduce" : "no-preference" });
   const p = await ctx.newPage(); const errs = [];
   p.on("pageerror", e => errs.push("PAGEERR " + e.message));
@@ -36,7 +39,7 @@ async function open(browser, q = "", { w = 1180, h = 820, reduced = false } = {}
     if (/favicon/.test(m.text()) || /math\/dragonfly\.webp/.test(u)) return;   // 蜻蜓圖主對話還在生：404 是預期的（模組用 🪰 備案）
     errs.push("CONSOLE " + m.text().slice(0, 200) + (u ? " @" + u : ""));
   });
-  await p.goto(`${BASE}?clean=1&speed=${SPEED}${q ? "&" + q : ""}`);
+  await p.goto(`${BASE}?clean=1&speed=${speed}${q ? "&" + q : ""}`);
   await p.waitForFunction(() => window.__lab && window.__lab.ready && window.__zyHop && window.__zyHop.state(), null, { timeout: 15000 });
   return { ctx, p, errs };
 }
@@ -396,7 +399,10 @@ async function barBad(p, tag) {
 
   // ===== G1. v11 一年級 6～10 級（docs/zhuyin-math-plan.md §7.3、§7.5） =====
   const MAN = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname, "../../voice/gemini_d/manifest.json"), "utf8")).files));   // 已經錄好的句子
-  const LINE_SET = new Set(["青蛙站的這片不算，跳出去才算一下", "點青蛙最後停的那一片喔", "數數看要跳幾下，再點下面的數字", "我們一起跳跳看", "點發亮的那一片喔", "點發亮的那個數字喔", "青蛙吃得飽飽的！"]);   // 6 級以上只能念這幾句固定台詞
+  const PRAISE = ["好棒！", "哇！", "太厲害了！"];   // v12：6 級以上答對的稱讚（只能用這三句）
+  const LINE_SET = new Set(["青蛙站的這片不算，跳出去才算一下", "點青蛙最後停的那一片喔", "數數看要跳幾下，再點下面的數字", "我們一起跳跳看", "點發亮的那一片喔", "點發亮的那個數字喔", "青蛙吃得飽飽的！", ...PRAISE]);   // 6 級以上只能念這幾句固定台詞＋稱讚
+  // 10 級中繼站：47＋5 → 先 3 下到 50、再 2 下；52－6 → 先 2 下到 50、再 4 下
+  const wayT = q => { const ten = q.op === "+" ? (Math.floor(q.a / 10) + 1) * 10 : q.a % 10 ? Math.floor(q.a / 10) * 10 : q.a - 10, first = Math.abs(ten - q.a); return { ten, first, rest: q.jumps - first }; };
   const g1Spoken = [];                                    // 6 級以上所有測試頁印出的「念／說」
   const keepSpoken = async (p, tag) => { for (const x of await spokenFrom(p)) g1Spoken.push({ tag, kind: x.kind, text: x.text }); };
   const startG1 = async (p, lv, facts) => { await keepSpoken(p, `lv${lv}`); await startWith(p, lv, facts); };   // 換局前先把上一局念過的收起來（startWith 會清空）
@@ -423,8 +429,13 @@ async function barBad(p, tag) {
       if (s.q.ask === "c" && (ft.n !== s.q.jumps || ft.on !== s.q.jumps)) bad.push(`第${qi + 1}題腳印 ${ft.n}／亮 ${ft.on}，應該 ${s.q.jumps}`);
       if (s.q.ask === "c" && ft.two !== (s.q.jumps > 5)) bad.push(`第${qi + 1}題腳印 ${s.q.jumps} 個，兩排＝${ft.two}`);
       if (ft.two) twoRows++;
-      if (lv === 10 && !(ft.lab.length === s.q.jumps && ft.lab.every(t => t === String(s.q.step)))) bad.push(`第${qi + 1}題腳印標的不是 ${s.q.step}：${ft.lab.join(",")}`);
-      if (lv !== 10 && ft.lab.length) bad.push(`第${qi + 1}題腳印不該有標數字`);
+      if (lv === 9 && !(ft.lab.length === s.q.jumps && ft.lab.every(t => t === String(s.q.step)))) bad.push(`第${qi + 1}題腳印標的不是 ${s.q.step}：${ft.lab.join(",")}`);
+      if (lv !== 9 && ft.lab.length) bad.push(`第${qi + 1}題腳印不該有標數字`);
+      if (lv === 10) {                                    // 腳印兩色＝湊十的拆法
+        const wt = wayT(s.q), fc = await p.evaluate(() => ({ a: document.querySelectorAll(".hop-foot.to10").length, b: document.querySelectorAll(".hop-foot.past10").length }));
+        if (fc.a !== wt.first || fc.b !== wt.rest) bad.push(`第${qi + 1}題 ${s.q.a}${s.q.op}${s.q.b} 腳印兩色 ${fc.a}＋${fc.b}，應該 ${wt.first}＋${wt.rest}`);
+        if (!(s.q.base >= 0 && s.q.base <= 90)) bad.push(`第${qi + 1}題荷葉視窗 base ${s.q.base}`);
+      }
       if (ft.say !== "none") bad.push("🔊 沒有收起來");
       if (wrongSet.has(qi)) {
         await answer(p, pickWrongG(s));
@@ -447,10 +458,12 @@ async function barBad(p, tag) {
     ok(`Lv${lv}：每題荷葉數字＝base + i×step、青蛙站在 a、答對停在 c、答錯示範後停在 c 且正確那片發亮；腳印＝jumps 個（超過 5 個兩排）；不出題目句、🔊 收起來`, seen.length === 10 && bad.length === 0, bad.slice(0, 4).join("｜"));
     ok(`Lv${lv}：這次開機第一次玩 → 第一題有手指示範`, fingerFirst);
     const kinds = { 6: q => q.op === "+" && q.ask === "c" && q.step === 1 && q.jumps === q.b && q.b <= 5, 7: q => q.op === "-" && q.ask === "c" && q.step === 1 && q.b <= 5, 8: q => q.ask === "c" && q.step === 1 && q.b <= 9,
-      9: q => q.op === "+" && q.ask === "b" && q.step === 1 && q.choices.length === 3 && q.choices.includes(q.ans) && q.ans === q.b && q.b >= 2, 10: q => q.ask === "c" && [2, 5, 10].includes(q.step) && q.jumps === q.b / q.step && q.jumps >= 1 && q.jumps <= 5 && q.base === 0 };
-    ok(`Lv${lv}：題型對（${{ 6: "往前跳、20 以內", 7: "往回跳、20 以內", 8: "混合、最多跳 9 下", 9: "要跳幾下、三顆數字鈕", 10: "跳著數 2／5／10" }[lv]}）`, seen.length === 10 && seen.every(kinds[lv]) && seen.every(q => Math.max(q.a, q.c) <= (lv === 10 ? 100 : 20)), JSON.stringify(seen.map(q => `${q.a}${q.op}${q.b}`)));
+      9: q => q.ask === "c" && [2, 5, 10].includes(q.step) && q.jumps === q.b / q.step && q.jumps >= 1 && q.jumps <= 5 && q.base === 0,
+      10: q => q.ask === "c" && q.step === 1 && q.jumps === q.b && q.b >= 2 && q.b <= 9 && q.a >= 11 && q.c <= 99 && Math.floor(q.a / 10) !== Math.floor(q.c / 10) };   // 二位數 ± 一位數、跨整十
+    ok(`Lv${lv}：題型對（${{ 6: "往前跳、20 以內", 7: "往回跳、20 以內", 8: "混合、最多跳 9 下", 9: "跳著數 2／5／10", 10: "二位數 ± 一位數跨整十、c ≤ 99" }[lv]}）`, seen.length === 10 && seen.every(kinds[lv]) && seen.every(q => Math.max(q.a, q.c) <= (lv >= 9 ? 100 : 20)), JSON.stringify(seen.map(q => `${q.a}${q.op}${q.b}`)));
     if (lv === 8) ok("Lv8：有跳超過 5 下的題（腳印排兩排）、加減都有", twoRows >= 1 && seen.some(q => q.op === "+") && seen.some(q => q.op === "-"), `兩排 ${twoRows} 題`);
-    if (lv === 10) ok("Lv10：一下跳 2、5、10 三種都出現", [2, 5, 10].every(k => seen.some(q => q.step === k)), seen.map(q => q.step).join(","));
+    if (lv === 9) ok("Lv9：一下跳 2、5、10 三種都出現、照 2→5→10 排", [2, 5, 10].every(k => seen.some(q => q.step === k)) && seen.every((q, i) => i === 0 || q.step >= seen[i - 1].step), seen.map(q => q.step).join(","));
+    if (lv === 10) ok("Lv10：加減都有、每題都經過整十（中繼站）", seen.some(q => q.op === "+") && seen.some(q => q.op === "-") && seen.every(q => wayT(q).first >= 1 && wayT(q).first <= q.jumps), JSON.stringify(seen.map(q => `${q.a}${q.op}${q.b}`)));
     await close(o, `g1lv${lv}`);
   }
 
@@ -487,25 +500,36 @@ async function barBad(p, tag) {
     const m7 = await readyAt(p, 0, "must", 10000); s = await S(p);
     ok("Lv7：示範往回跳到 8、8 發亮", m7 && s.frogAt === 8 && s.glow === 8 && JSON.stringify(s.counted) === "[12,11,10,9,8]", JSON.stringify(s.counted));
     // 跳著數 step 5
-    await startG1(p, 10, [{ op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 40, b: 10, step: 5 }, { op: "+", a: 6, b: 8, step: 2 }]);
+    await startG1(p, 9, [{ op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 40, b: 10, step: 5 }, { op: "+", a: 6, b: 8, step: 2 }]);
     await readyAt(p, 0); s = await S(p);
-    ok("Lv10（一下跳 5）：荷葉 0、5、10…50、腳印 5 個都標 5", s.nums.join() === "0,5,10,15,20,25,30,35,40,45,50" && s.feetN === 5 && (await p.evaluate(() => [...document.querySelectorAll(".hop-foot > b")].map(b => b.textContent).join(""))) === "55555", s.nums.join());
+    ok("Lv9（一下跳 5）：荷葉 0、5、10…50、腳印 5 個都標 5", s.nums.join() === "0,5,10,15,20,25,30,35,40,45,50" && s.feetN === 5 && (await p.evaluate(() => [...document.querySelectorAll(".hop-foot > b")].map(b => b.textContent).join(""))) === "55555", s.nums.join());
     k = await nSpoken(p);
     await tapPad(p, 20); await sleep(80); s = await S(p);
-    ok("Lv10：第一次點起點隔壁那片（20）：只提示、不算錯", s.wrong === 0 && s.neighborUsed && (await spokenFrom(p, k)).some(x => x.text === LN.howTo));
+    ok("Lv9：第一次點起點隔壁那片（20）：只提示、不算錯", s.wrong === 0 && s.neighborUsed && (await spokenFrom(p, k)).some(x => x.text === LN.howTo));
     await readyAt(p, 0); k = await nSpoken(p);
     await tapPad(p, 35); await sleep(80); s = await S(p);
-    ok("Lv10（step 5）加法點終點左邊一片（35）：念專用提示、算錯", s.wrong === 1 && (await spokenFrom(p, k)).some(x => x.kind === "say" && x.text === LN.notStart), `wrong ${s.wrong}`);
+    ok("Lv9（step 5）加法點終點左邊一片（35）：念專用提示、算錯", s.wrong === 1 && (await spokenFrom(p, k)).some(x => x.kind === "say" && x.text === LN.notStart), `wrong ${s.wrong}`);
     const m10 = await readyAt(p, 0, "must", 10000); s = await S(p);
-    ok("Lv10：示範一下跳 5（20、25、30、35、40）→ 40 發亮", m10 && s.frogAt === 40 && s.glow === 40 && JSON.stringify(s.counted) === "[20,25,30,35,40]", JSON.stringify(s.counted));
+    ok("Lv9：示範一下跳 5（20、25、30、35、40）→ 40 發亮", m10 && s.frogAt === 40 && s.glow === 40 && JSON.stringify(s.counted) === "[20,25,30,35,40]", JSON.stringify(s.counted));
     await tapPad(p, 40); await readyAt(p, 1); k = await nSpoken(p);
     await tapPad(p, 35); await sleep(80); s = await S(p);       // 40－10：終點 30，右邊一片＝35（也是起點隔壁，但這局的「只提示」用過了）
-    ok("Lv10（step 5）減法點終點右邊一片（35）：念專用提示", s.wrong === 2 && (await spokenFrom(p, k)).some(x => x.text === LN.notStart), `wrong ${s.wrong}`);
+    ok("Lv9（step 5）減法點終點右邊一片（35）：念專用提示", s.wrong === 2 && (await spokenFrom(p, k)).some(x => x.text === LN.notStart), `wrong ${s.wrong}`);
     await readyAt(p, 1, "must", 10000); await tapPad(p, 30); await readyAt(p, 2); k = await nSpoken(p);
     s = await S(p);
-    ok("Lv10 換成一下跳 2：荷葉換成 0、2、4…20", s.nums.join() === "0,2,4,6,8,10,12,14,16,18,20" && s.frogAt === 6, s.nums.join());
+    ok("Lv9 換成一下跳 2：荷葉換成 0、2、4…20", s.nums.join() === "0,2,4,6,8,10,12,14,16,18,20" && s.frogAt === 6, s.nums.join());
     await tapPad(p, 20); await sleep(80); s = await S(p);
-    ok("Lv10 一般的錯：念「我們一起跳跳看」", s.wrong === 3 && (await spokenFrom(p, k)).some(x => x.kind === "talk" && x.text === LN.together));
+    ok("Lv9 一般的錯：念「我們一起跳跳看」", s.wrong === 3 && (await spokenFrom(p, k)).some(x => x.kind === "talk" && x.text === LN.together));
+    // v12 10 級（二位數跨整十，base 42）：加法點終點左邊一片（51）＝把起點算進去；減法點終點右邊一片（47）
+    await startG1(p, 10, [{ op: "+", a: 47, b: 5 }, { op: "-", a: 52, b: 6 }]);
+    await readyAt(p, 0); s = await S(p); k = await nSpoken(p);
+    ok("Lv10（47＋5）：荷葉 42～52、青蛙在 47", s.nums.join() === "42,43,44,45,46,47,48,49,50,51,52" && s.frogAt === 47, s.nums.join());
+    await tapPad(p, 51); await sleep(80); s = await S(p);
+    ok("Lv10 加法點終點左邊一片（51）：念專用提示、算錯", s.wrong === 1 && (await spokenFrom(p, k)).some(x => x.kind === "say" && x.text === LN.notStart), `wrong ${s.wrong}`);
+    const m10b = await readyAt(p, 0, "must", 12000); s = await S(p);
+    ok("Lv10 示範：48、49、50（停一下）、51、52 → 52 發亮", m10b && s.frogAt === 52 && s.glow === 52 && JSON.stringify(s.counted) === "[48,49,50,51,52]" && s.wayN === 1, JSON.stringify({ c: s.counted, wayN: s.wayN }));
+    await tapPad(p, 52); await readyAt(p, 1); k = await nSpoken(p);
+    await tapPad(p, 47); await sleep(80); s = await S(p);
+    ok("Lv10 減法（52－6）點終點右邊一片（47）：念專用提示", s.wrong === 2 && (await spokenFrom(p, k)).some(x => x.text === LN.notStart), `wrong ${s.wrong}`);
     await keepSpoken(p, "starterr"); await close(o, "g1starterr");
   }
 
@@ -541,43 +565,21 @@ async function barBad(p, tag) {
     ok("Lv8 換題（5～15 → 8～18）：每片的數字都播了換掉的動畫、地標跟著 10 移到新位置", na === 11 && s.nums[0] === 8 && tn.tens.join() === "10" && (await p.evaluate(() => document.querySelector(".hop-pad.ten").dataset.i)) === "2", `動畫 ${na} 次`);
     await answer(p, 9); await readyAt(p, 2);
     ok("Lv8 換題後荷葉數字一樣（都是 8～18）：不播動畫", (await p.evaluate(() => window.__numAnims)) === 11 && (await S(p)).nums[0] === 8, String(await p.evaluate(() => window.__numAnims)));
-    await startG1(p, 9, [{ op: "+", a: 11, b: 9, choices: [9, 8, 7] }, { op: "+", a: 7, b: 6, choices: [5, 6, 7] }]);
+    await startG1(p, 8, [{ op: "+", a: 11, b: 9, base: 10 }]);
     await readyAt(p, 0); tn = await ten();
-    ok("Lv9（10～20）：10 和 20 兩片都是地標；青蛙不在整十上", tn.tens.join() === "10,20");
-    // Lv9：數字鈕
-    s = await S(p);
-    const btns = await p.evaluate(() => [...document.querySelectorAll(".hop-ch")].map(b => +b.dataset.v));
-    ok("Lv9：蜻蜓停在終點 20、算式「11＋？＝20」、三顆數字鈕、腳印是「？」", s.fly.mode === "perch" && s.fly.at === 20 && s.eq === "11＋？＝20" && btns.join() === "9,8,7" && s.feetN === 0 && (await p.evaluate(() => !!document.querySelector(".hop-foot.hop-qm"))), `${JSON.stringify(s.fly)} ${s.eq}`);
-    const fb = await p.evaluate(() => { const f = document.querySelector(".hop-fly").getBoundingClientRect(), pd = document.querySelector('.hop-pad[data-n="20"]').getBoundingClientRect(); return { fx: f.left + f.width / 2, l: pd.left, r: pd.right + 4 }; });
-    ok("Lv9：蜻蜓畫在 20 那片上", fb.fx >= fb.l && fb.fx <= fb.r, JSON.stringify(fb));
-    let k9 = await nSpoken(p);
-    await tapPad(p, 20); await sleep(120); s = await S(p);
-    ok("Lv9 點荷葉：不算作答、念「數數看要跳幾下，再點下面的數字」", s.wrong === 0 && s.right === 0 && s.numHints === 1 && (await spokenFrom(p, k9)).some(x => x.kind === "say" && x.text === "數數看要跳幾下，再點下面的數字"));
-    await watchPops(); k9 = await nSpoken(p);
-    await answer(p, 9); await readyAt(p, 1); s = await S(p); pp = await pops();
-    ok("Lv9 按對：青蛙照著跳 9 下、跳出第幾下（1～9）、腳印亮到 9 個排兩排、算 right、不念數字", s.right === 1 && pp.map(x => x.t).join() === "1,2,3,4,5,6,7,8,9" && pp.every(x => x.in) && (await spokenFrom(p, k9)).length === 0, JSON.stringify(pp.map(x => x.t)));
-    k9 = await nSpoken(p);
-    await answer(p, 7); await sleep(80); s = await S(p);        // 7＋？＝13：按 7＝多數一下
-    ok("Lv9 把起點也數進去（按 jumps＋1）：念專用提示、那顆鈕變灰", s.wrong === 1 && (await spokenFrom(p, k9)).some(x => x.text === LN.notStart) && (await p.evaluate(() => document.querySelector('.hop-ch[data-v="7"]').classList.contains("dim"))));
-    const m9 = await readyAt(p, 1, "must", 10000);
-    ok("Lv9 示範後：正確那顆鈕（6）發亮，按對才過、不算 right", m9 && (await p.evaluate(() => document.querySelector('.hop-ch[data-v="6"]').classList.contains("glow"))));
-    await answer(p, 5); await sleep(60); s = await S(p);
-    const stay = s.phase === "must" && s.wrong === 1;
-    await answer(p, 6); await until(p, () => window.__lab.calls.win.length === 1, null, 10000);
-    const w9 = (await wins(p))[0];
-    ok("Lv9：示範後按錯不算第二次錯；結算 right 1、wrong 1", stay && w9 && w9.right === 1 && w9.wrong === 1, JSON.stringify(w9));
-    // Lv10：「＋5」「－10」
-    await startG1(p, 10, [{ op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 100, b: 30, step: 10 }, { op: "+", a: 6, b: 8, step: 2 }]);
+    ok("Lv8（10～20）：10 和 20 兩片都是地標", tn.tens.join() === "10,20");
+    // Lv9：「＋5」「－10」
+    await startG1(p, 9, [{ op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 100, b: 30, step: 10 }, { op: "+", a: 6, b: 8, step: 2 }]);
     await readyAt(p, 0); await watchPops(); const k10 = await nSpoken(p);
     await answer(p, 40); await readyAt(p, 1); pp = await pops();
-    ok("Lv10（一下跳 5）答對：每跳一下跳出「＋5」共 5 次、在畫面內、顏色跟一般跳出的數字不同", pp.map(x => x.t).join() === "＋5,＋5,＋5,＋5,＋5" && pp.every(x => x.in) && pp[0].bg !== "rgb(242, 105, 30)", JSON.stringify(pp.map(x => x.t)));
+    ok("Lv9（一下跳 5）答對：每跳一下跳出「＋5」共 5 次、在畫面內、顏色跟一般跳出的數字不同", pp.map(x => x.t).join() === "＋5,＋5,＋5,＋5,＋5" && pp.every(x => x.in) && pp[0].bg !== "rgb(242, 105, 30)", JSON.stringify(pp.map(x => x.t)));
     s = await S(p);
-    ok("Lv10 換成一下跳 10：荷葉 0～100（100 用小字、放得進號碼牌）、青蛙在 100 面向左", s.nums[10] === 100 && s.frogAt === 100 && s.facing === -1 && (await p.evaluate(() => { const n = document.querySelector('.hop-pad[data-n="100"] .hop-num'); return n.classList.contains("n3") && n.scrollWidth <= n.clientWidth; })));
+    ok("Lv9 換成一下跳 10：荷葉 0～100（100 用小字、放得進號碼牌）、青蛙在 100 面向左", s.nums[10] === 100 && s.frogAt === 100 && s.facing === -1 && (await p.evaluate(() => { const n = document.querySelector('.hop-pad[data-n="100"] .hop-num'); return n.classList.contains("n3") && n.scrollWidth <= n.clientWidth; })));
     await watchPops(); await answer(p, 70); await readyAt(p, 2); pp = await pops();
-    ok("Lv10（一下跳 10）往回跳：跳出「－10」共 3 次、停在 70", pp.map(x => x.t).join() === "－10,－10,－10" && pp.every(x => x.in), JSON.stringify(pp.map(x => x.t)));
+    ok("Lv9（一下跳 10）往回跳：跳出「－10」共 3 次、停在 70", pp.map(x => x.t).join() === "－10,－10,－10" && pp.every(x => x.in), JSON.stringify(pp.map(x => x.t)));
     await watchPops(); await answer(p, 14); await until(p, () => window.__lab.calls.win.length === 1, null, 10000); pp = await pops();
-    ok("Lv10（一下跳 2）：跳出「＋2」共 4 次；整局沒念任何數字或算式", pp.map(x => x.t).join() === "＋2,＋2,＋2,＋2" && (await spokenFrom(p, k10)).every(x => x.text === "青蛙吃得飽飽的！" || x.text === "點青蛙最後停的那一片喔"), JSON.stringify(await spokenFrom(p, k10)));
-    ok("Lv10（一下跳 2）：10、20 兩片是地標", (await p.evaluate(() => [...document.querySelectorAll(".hop-pad.ten")].map(b => b.dataset.n).join())) === "10,20");
+    ok("Lv9（一下跳 2）：跳出「＋2」共 4 次；整局沒念任何數字或算式（只有固定台詞、稱讚）", pp.map(x => x.t).join() === "＋2,＋2,＋2,＋2" && (await spokenFrom(p, k10)).every(x => x.text === "青蛙吃得飽飽的！" || x.text === "點青蛙最後停的那一片喔" || PRAISE.includes(x.text)), JSON.stringify(await spokenFrom(p, k10)));
+    ok("Lv9（一下跳 2）：10、20 兩片是地標", (await p.evaluate(() => [...document.querySelectorAll(".hop-pad.ten")].map(b => b.dataset.n).join())) === "10,20");
     await keepSpoken(p, "pops"); await close(o, "g1pops");
   }
 
@@ -643,23 +645,31 @@ async function barBad(p, tag) {
     r = await p.evaluate(() => window.__zyHop.rects()); const b9 = r.pads[1];
     await p.mouse.click(b9.x + b9.w / 2, b9.y + b9.h * 0.6);
     const clicked = await until(p, () => window.__zyHop.state().right === 2, null, 10000);
-    // Lv9：數字鈕＋兩排腳印（跳完亮 9 個）
-    await startG1(p, 9, [{ op: "+", a: 11, b: 9, choices: [9, 8, 7] }]);
-    await readyAt(p, 0); await sleep(200); await check("Lv9 11＋？＝20");
-    await p.screenshot({ path: path.join(SHOTS, `g1_${w}x${h}_lv9.png`) });
-    await answer(p, 9);
-    if (!(await until(p, () => !!document.querySelector(".hop-ans") && document.querySelectorAll(".hop-foot.on").length === 9, null, 10000))) bad.push("Lv9 等不到 9 個腳印亮＋露出答案"); else await check("Lv9 跳完露出答案");
-    // Lv10：0～100、算式 50＋50＝100、腳印標 10
-    await startG1(p, 10, [{ op: "+", a: 50, b: 50, step: 10 }, { op: "-", a: 100, b: 50, step: 10 }, { op: "+", a: 0, b: 25, step: 5 }]);
-    await readyAt(p, 0); await sleep(200); await check("Lv10 50＋50");
+    // Lv9（跳著數）：0～100、算式 50＋50＝100、腳印標 10
+    await startG1(p, 9, [{ op: "+", a: 50, b: 50, step: 10 }, { op: "-", a: 100, b: 50, step: 10 }, { op: "+", a: 0, b: 25, step: 5 }]);
+    await readyAt(p, 0); await sleep(200); await check("Lv9 50＋50");
     await answer(p, 100);
-    if (!(await until(p, () => !!document.querySelector(".hop-ans"), null, 10000))) bad.push("Lv10 等不到露出答案"); else await check("Lv10 露出 100");
-    await p.screenshot({ path: path.join(SHOTS, `g1_${w}x${h}_lv10_100.png`) });
-    await readyAt(p, 1); await sleep(150); await check("Lv10 100－50");
-    await answer(p, 50); await readyAt(p, 2); await sleep(150); await check("Lv10 0＋25（青蛙在最左邊）");
+    if (!(await until(p, () => !!document.querySelector(".hop-ans"), null, 10000))) bad.push("Lv9 等不到露出答案"); else await check("Lv9 露出 100");
+    await p.screenshot({ path: path.join(SHOTS, `g1_${w}x${h}_lv9_100.png`) });
+    await readyAt(p, 1); await sleep(150); await check("Lv9 100－50");
+    await answer(p, 50); await readyAt(p, 2); await sleep(150); await check("Lv9 0＋25（青蛙在最左邊）");
     await answer(p, 25); await until(p, () => window.__lab.calls.win.length === 1, null, 10000);
+    // Lv10（二位數跨整十）：98 附近、9 個兩色腳印、分段底色在畫面內、在荷葉後面；最右邊有 100（三位數小字）
+    await startG1(p, 10, [{ op: "+", a: 91, b: 8, base: 90 }, { op: "-", a: 92, b: 9, base: 83 }, { op: "+", a: 41, b: 9 }]);
+    await readyAt(p, 0); await sleep(200); r = await check("Lv10 91＋8");
+    const bandBad = rr => { const out = []; if (!rr.bands.length) out.push("沒有分段底色"); rr.bands.forEach(b => { if (!inV(b)) out.push(`分段 ${b.d}0 幾出畫面`); }); if (rr.bands.length > 1 && rr.bands[0].bg === rr.bands[1].bg) out.push("相鄰兩段同色"); return out; };
+    bad.push(...bandBad(r).map(x => "Lv10 91＋8 " + x));
+    if (r.foot.length !== 8) bad.push(`Lv10 腳印 ${r.foot.length} 個`);
+    await answer(p, 99);
+    if (!(await until(p, () => !!document.querySelector(".hop-ans"), null, 12000))) bad.push("Lv10 等不到露出答案"); else await check("Lv10 露出 99");
+    await readyAt(p, 1); await sleep(150); r = await check("Lv10 92－9（83～93）");
+    bad.push(...bandBad(r).map(x => "Lv10 92－9 " + x));
+    await p.screenshot({ path: path.join(SHOTS, `g1_${w}x${h}_lv10_bands.png`) });
+    await answer(p, 83); await readyAt(p, 2); await sleep(150); r = await check("Lv10 41＋9（9 個腳印兩排）");
+    if (r.foot.length !== 9) bad.push(`Lv10 41＋9 腳印 ${r.foot.length} 個`);
+    await answer(p, 50); await until(p, () => window.__lab.calls.win.length === 1, null, 12000);
     const popBad = await p.evaluate(() => { clearInterval(window.__popT); return window.__popBad; });
-    ok(`${w}×${h} 6 級以上：一排 11 片不重疊不超出、二位數／100 放得進號碼牌、算式卡和腳印（9 個排兩排、10 級有標數字）不擠到算式／進度／🏠🎵、數字鈕在畫面內`, bad.length === 0, bad.slice(0, 5).join("｜"));
+    ok(`${w}×${h} 6 級以上：一排 11 片不重疊不超出、二位數／100 放得進號碼牌、算式卡和腳印（9 個排兩排、9 級有標數字、10 級兩色）不擠到算式／進度／🏠🎵；10 級分段底色在畫面內、相鄰兩段不同色`, bad.length === 0, bad.slice(0, 5).join("｜"));
     ok(`${w}×${h} 6 級以上：跳出的數字（含最左、最右那片）都在畫面內`, popBad.length === 0, popBad.join(","));
     ok(`${w}×${h} Lv8：用手指點荷葉可以答對`, clicked);
     await keepSpoken(p, `layout${w}`); await close(o, `g1layout${w}x${h}`);
@@ -667,18 +677,11 @@ async function barBad(p, tag) {
 
   // ----- G7. 11-14 櫻木審查後：Lv9 數字鈕有腳印＋進題依序跳、算式卡「腳印＋？」；發呆自動再示範；Lv10 換段示範；step 2／5 地標；base 沒變不播換數字動畫 -----
   {
-    const o = await open(browser, "lv=9&seed=31", { w: 1024, h: 768 }), p = o.p;
+    const o = await open(browser, "lv=8&seed=31", { w: 1024, h: 768 }), p = o.p;
     await readyAt(p, 0);
-    const ch = await p.evaluate(() => [...document.querySelectorAll(".hop-ch")].map(b => { const f = b.querySelector(".hop-ch-foot"), r = b.getBoundingClientRect(), fr = f && f.getBoundingClientRect(); return { ft: b.classList.contains("ft"), foot: !!f && f.textContent === "🐾", inBtn: !!fr && fr.left >= r.left && fr.right <= r.right && fr.top >= r.top && fr.bottom <= r.bottom, v: b.dataset.v }; }));
-    const hopped = await until(p, () => window.__zyHop.state().chHops === 3, null, 4000);
-    ok("Lv9：三顆數字鈕各有一個小腳印（在鈕裡面）、進題時三顆依序跳一下", ch.length === 3 && ch.every(c => c.ft && c.foot && c.inBtn) && hopped, JSON.stringify(ch));
-    const qf = await p.evaluate(() => { const all = [...document.querySelectorAll(".hop-feet .hop-foot")], f = all[0], r = f.getBoundingClientRect(); return { n: all.length, qf: f.classList.contains("hop-qf") && f.classList.contains("on"), txt: f.textContent, h: r.height, fs: parseFloat(getComputedStyle(f).fontSize) }; });
-    await p.evaluate(() => window.__zyHop.tune.idleMs = 600000);
-    await startG1(p, 8, [{ op: "+", a: 11, b: 4 }]); await readyAt(p, 0);
-    const fs8 = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".hop-feet .hop-foot")).fontSize));
-    ok("Lv9：算式卡下面是「腳印＋？」，腳印跟其他級一樣大", qf.n === 1 && qf.qf && qf.txt === "🐾？" && Math.abs(qf.fs - fs8) < 0.5 && qf.h > qf.fs, JSON.stringify({ qf, fs8 }));
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });   // 這一段只測第一次發呆（第二次發呆在 G8 測）
     await startWith(p, 5, [{ op: "+", a: 2, b: 3, choices: [3, 4, 1] }]); await readyAt(p, 0); await sleep(300);
-    ok("Lv5 不變：數字鈕沒有腳印、不會自己跳、腳印是原本的「？」", (await p.evaluate(() => document.querySelectorAll(".hop-ch-foot, .hop-ch.ft, .hop-qf").length === 0 && document.querySelector(".hop-foot.hop-qm").textContent === "？")) && (await S(p)).chHops === 0);
+    ok("Lv5 不變：數字鈕沒有腳印、不會自己跳、腳印是原本的「？」", (await p.evaluate(() => document.querySelectorAll(".hop-ch-foot, .hop-ch.ft, .hop-qf").length === 0 && document.querySelector(".hop-foot.hop-qm").textContent === "？" && document.querySelectorAll(".hop-ch").length === 3)) && (await S(p)).chHops === 0);
     // 發呆自動再示範（測試把 9 秒調成 3 秒；SPEED 6 倍 → 0.5 秒）
     ok("發呆多久再示範的常數可以從測試調（預設 9 秒）", (await p.evaluate(() => window.__lab.mod.TUNE.idleMs === 600000 && window.__zyHop.tune === window.__lab.mod.TUNE)));
     await p.evaluate(() => { window.__zyHop.tune.idleMs = 3000; window.__spoken.length = 0; });   // 剛剛那局是 5 級（會念題目）：不收進 6 級以上的紀錄
@@ -706,21 +709,28 @@ async function barBad(p, tag) {
     await close(o, "g7idle");
   }
   {
-    const o = await open(browser, "lv=10&seed=32", { w: 1024, h: 768 }), p = o.p;
+    const o = await open(browser, "lv=9&seed=32", { w: 1024, h: 768 }), p = o.p;
     await until(p, () => window.__zyHop.state().fingerN === 1, null, 5000);
     await p.evaluate(() => window.__zyHop.tune.idleMs = 600000);
     const real = await p.evaluate(() => window.__lab.game.state() && window.__zyHop.state().q.step);
-    await startG1(p, 10, [{ op: "+", a: 6, b: 8, step: 2 }, { op: "-", a: 12, b: 4, step: 2 }, { op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 40, b: 10, step: 5 }, { op: "+", a: 50, b: 20, step: 10 }]);
+    await startG1(p, 9, [{ op: "+", a: 6, b: 8, step: 2 }, { op: "-", a: 12, b: 4, step: 2 }, { op: "+", a: 15, b: 25, step: 5 }, { op: "-", a: 40, b: 10, step: 5 }, { op: "+", a: 50, b: 20, step: 10 }]);
     const fN = [], tens = [];
     for (let i = 0; i < 5; i++) {
       await readyAt(p, i); await sleep(500);
       const st = await S(p); fN.push(st.fingerN);
       tens.push(await p.evaluate(() => [...document.querySelectorAll(".hop-pad.ten")].map(b => b.dataset.n).join()));
-      if (i === 2) await p.screenshot({ path: path.join(SHOTS, "g1_lv10_step5_segdemo.png") });
+      if (i === 2) await p.screenshot({ path: path.join(SHOTS, "g1_lv9_step5_segdemo.png") });
       await answer(p, st.q.ans);
     }
-    ok("Lv10：一下跳多少換了（2→5→10）的第一題各做一次手指示範；同一段第二題、這次開機已經示範過的那段不重播", real === 2 && fN.join() === "0,0,1,1,2", `一開始 step ${real}；各題示範累計 ${fN.join()}`);
-    ok("Lv10 地標：一下跳 2＝10、20；一下跳 5＝10～50 的整十；一下跳 10 不標", tens[0] === "10,20" && tens[1] === "10,20" && tens[2] === "10,20,30,40,50" && tens[3] === "10,20,30,40,50" && tens[4] === "", JSON.stringify(tens));
+    ok("Lv9：一下跳多少換了（2→5→10）的第一題各做一次手指示範；同一段第二題、這次開機已經示範過的那段不重播", real === 2 && fN.join() === "0,0,1,1,2", `一開始 step ${real}；各題示範累計 ${fN.join()}`);
+    ok("Lv9 地標：一下跳 2＝10、20；一下跳 5＝10～50 的整十；一下跳 10 不標", tens[0] === "10,20" && tens[1] === "10,20" && tens[2] === "10,20,30,40,50" && tens[3] === "10,20,30,40,50" && tens[4] === "", JSON.stringify(tens));
+    // 10 級：整級只示範一次（同一次開機第二局不再示範）
+    await startG1(p, 10, [{ op: "+", a: 47, b: 5 }, { op: "-", a: 52, b: 6 }]);
+    const d10 = await until(p, () => window.__zyHop.state().fingerN === 1, null, 5000);
+    await readyAt(p, 0); await answer(p, 52); await readyAt(p, 1, "ask", 12000); await sleep(600);
+    const d10b = (await S(p)).fingerN;
+    await startG1(p, 10, [{ op: "+", a: 38, b: 4 }]); await readyAt(p, 0); await sleep(600);
+    ok("Lv10：這次開機第一次玩的第一題示範一次；第二題、第二局都不再示範", d10 && d10b === 1 && (await S(p)).fingerN === 0, `${d10} ${d10b} ${(await S(p)).fingerN}`);
     await keepSpoken(p, "seg"); await close(o, "g7seg");
   }
   {
@@ -737,6 +747,129 @@ async function barBad(p, tag) {
     }
     ok(`Lv6 真的出題：base 沒變的 ${sameN} 題不播換數字動畫、有變的 ${diffN} 題才播`, bad.length === 0 && sameN >= 1, bad.join("｜"));
     await keepSpoken(p, "sticky"); await close(o, "g7sticky");
+  }
+
+  // ----- G8. v12（12-07，§8）深度優化：10 級中繼站、答對獎勵、第二次發呆示範、跳很多下變快、連對 5 泡泡、第 5 題進度閃 -----
+  {
+    // (a) 10 級中繼站：用 2 倍速（停 300ms → 150ms）量「落在整十 → 下一跳」真的停了；截圖停在整十那一刻
+    const o = await open(browser, "lv=10&seed=41", { w: 1024, h: 768, speed: 2 }), p = o.p;
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });
+    await startG1(p, 10, [{ op: "+", a: 47, b: 5 }, { op: "-", a: 52, b: 6 }, { op: "+", a: 58, b: 2 }]);
+    await readyAt(p, 0);
+    let s = await S(p);
+    const fc = await p.evaluate(() => ({ a: document.querySelectorAll(".hop-foot.to10.on").length, b: document.querySelectorAll(".hop-foot.past10.on").length, ca: getComputedStyle(document.querySelector(".hop-foot.to10")).backgroundColor, cb: getComputedStyle(document.querySelector(".hop-foot.past10")).backgroundColor }));
+    ok("Lv10（47＋5）：腳印兩色＝跳到整十 3 個（藍）＋再多跳 2 個（黃），顏色不一樣", fc.a === 3 && fc.b === 2 && fc.ca !== fc.cb && s.way && s.way.ten === 50, JSON.stringify(fc));
+    const bd = await p.evaluate(() => window.__zyHop.rects().bands);
+    ok("Lv10：池塘按十分段淡色（42～49 一段、50～52 一段，兩段不同色）", bd.length === 2 && bd[0].d === 4 && bd[1].d === 5 && bd[0].bg !== bd[1].bg, JSON.stringify(bd.map(b => [b.d, b.bg])));
+    await p.screenshot({ path: path.join(SHOTS, "v12_lv10_bands.png") });
+    // 跳到 50 那一刻凍結畫面（暫停計時器＋動畫）截圖
+    await p.evaluate(() => { window.__zyHop.state(); new MutationObserver((ms, ob) => { if (!document.querySelector(".hop-splash")) return; ob.disconnect(); window.__wayAt = window.__zyHop.state().frogAt;
+      setTimeout(() => { document.getAnimations().forEach(a => a.pause()); window.__lab.setPaused(true); }, 60); }).observe(document.body, { childList: true, subtree: true }); });
+    await answer(p, 52);
+    const froze = await until(p, () => window.__lab.paused(), null, 8000);
+    const big = await p.evaluate(() => { const n = document.querySelector('.hop-pad[data-n="50"] .hop-num'), r = n.getBoundingClientRect(); return { w: r.width, cw: n.offsetWidth }; });
+    await p.screenshot({ path: path.join(SHOTS, "v12_lv10_waystation.png") });
+    await p.evaluate(() => { document.getAnimations().forEach(a => a.play()); window.__lab.setPaused(false); });
+    ok("Lv10 中繼站：跳到 50 時出現水花、號碼牌放大（截圖那一刻）", froze && (await p.evaluate(() => window.__wayAt)) === 50 && big.w > big.cw * 1.1, JSON.stringify(big));
+    await readyAt(p, 1, "ask", 12000); s = await S(p);
+    const w0 = s.wayLog[0] || {}, jt = s.jumpT;
+    ok("Lv10（47＋5）：只停一次、停在 50；落在 50 之後真的停了 ≥ 0.12 秒才跳第 4 下（2 倍速下應停 0.15 秒）", s.wayN === 1 && w0.at === 50 && w0.end - w0.start >= 120, JSON.stringify(w0));
+    // 跳的間隔：第 3→4 下（中間有停）比第 1→2 下長
+    const gaps = jt.slice(1).map((t, i) => t - jt[i]);
+    ok("Lv10（47＋5）：第 3→4 下的間隔比其他間隔多出停頓", gaps.length === 4 && gaps[2] >= Math.max(gaps[0], gaps[1], gaps[3]) + 100, JSON.stringify(gaps));
+    await answer(p, 46); await readyAt(p, 2, "ask", 12000); s = await S(p);
+    ok("Lv10（52－6）：往回跳 2 下到 50 停一下、再 4 下到 46", s.wayN === 2 && s.wayLog[1].at === 50 && s.wayLog[1].end - s.wayLog[1].start >= 120 && JSON.stringify(s.counted) === "[51,50,49,48,47,46]", JSON.stringify({ w: s.wayLog[1], c: s.counted }));
+    const fc2 = await p.evaluate(() => ({ a: document.querySelectorAll(".hop-foot.to10").length, b: document.querySelectorAll(".hop-foot.past10").length }));
+    await answer(p, 60); await until(p, () => window.__lab.calls.win.length === 1, null, 12000); s = await S(p);
+    ok("Lv10（58＋2＝60，剛好停在整十）：腳印全部藍、不多停（停頓總數還是 2）", fc2.a === 2 && fc2.b === 0 && s.wayN === 2, JSON.stringify({ fc2, wayN: s.wayN }));
+    // (b) 答錯示範也有中繼站、示範維持慢速
+    await startG1(p, 10, [{ op: "-", a: 63, b: 7 }]);
+    await readyAt(p, 0); await tapPad(p, 60);
+    const mm = await readyAt(p, 0, "must", 15000); s = await S(p);
+    const dg = s.jumpT.slice(1).map((t, i) => t - s.jumpT[i]);
+    ok("Lv10 答錯示範：63→60 停一下（示範停 0.45 秒）→ 56、每下都是慢速（2 倍速約 0.5 秒）", mm && s.wayN === 1 && s.wayLog[0].at === 60 && s.wayLog[0].end - s.wayLog[0].start >= 190 && dg.length === 6 && dg.every(g => g >= 440), JSON.stringify({ w: s.wayLog[0], dg }));
+    await keepSpoken(p, "g8way"); await close(o, "g8way");
+  }
+  {
+    // (c) 6 級以上答對：數字飛進算式的 ？、落地一圈星星；稱讚每 2～3 題一句（只念 PRAISE）；守門擋沒錄音的句子
+    const o = await open(browser, "lv=6&seed=42", { w: 1024, h: 768 }), p = o.p;
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });
+    await startG1(p, 6, [{ op: "+", a: 8, b: 4 }, { op: "+", a: 9, b: 3 }, { op: "+", a: 7, b: 5 }, { op: "+", a: 6, b: 5 }, { op: "+", a: 9, b: 2 }, { op: "+", a: 8, b: 5 }, { op: "+", a: 7, b: 4 }, { op: "+", a: 9, b: 4 }, { op: "+", a: 6, b: 4 }, { op: "+", a: 8, b: 3 }]);
+    await readyAt(p, 0);
+    await p.evaluate(() => { window.__fly = []; window.__starMax = 0; clearInterval(window.__flyT); window.__flyT = setInterval(() => { const f = document.querySelector(".hop-flynum"); if (f) { const r = f.getBoundingClientRect(); window.__fly.push({ t: f.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }); } window.__starMax = Math.max(window.__starMax, document.querySelectorAll(".hop-star").length); }, 8); });
+    await p.evaluate(() => new MutationObserver((ms, ob) => { if (document.querySelectorAll(".hop-star").length < 8) return; ob.disconnect();   // 星星出來那一刻凍結（截圖）
+      setTimeout(() => { document.getAnimations().forEach(a => a.pause()); window.__lab.setPaused(true); }, 15); }).observe(document.body, { childList: true, subtree: true }));
+    await answer(p, 12);
+    if (await until(p, () => window.__lab.paused(), null, 10000)) { await p.screenshot({ path: path.join(SHOTS, "v12_lv6_star.png") }); await p.evaluate(() => { document.getAnimations().forEach(a => a.play()); window.__lab.setPaused(false); }); }
+    await readyAt(p, 1);
+    const fl = await p.evaluate(() => window.__fly.slice()), unk = await p.evaluate(() => { const e = document.querySelector(".hop-unk"), r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    let s = await S(p);
+    const last = fl[fl.length - 1] || {};
+    ok("6 級以上答對：答案數字從荷葉飛到算式的 ？（最後停在 ？ 的位置）", fl.length >= 3 && fl.every(x => x.t === "12") && fl[0].y > last.y + 100 && Math.abs(last.x - unk.x) < 30 && Math.abs(last.y - unk.y) < 30 && s.flyN === 1, JSON.stringify({ first: fl[0], last, unk, n: fl.length }));
+    ok("6 級以上答對：落地一圈星星（8 顆）", s.bursts === 1 && (await p.evaluate(() => window.__starMax)) >= 8, `bursts ${s.bursts}`);
+    for (let i = 1; i < 10; i++) { await readyAt(p, i, "ask", 12000); await answer(p, (await S(p)).q.ans); }
+    await until(p, () => window.__lab.calls.win.length === 1, null, 15000);
+    s = await S(p);
+    const sp = (await spokenFrom(p)).map(x => x.text), praises = sp.filter(t => PRAISE.includes(t));
+    ok("6 級以上：10 題全對 → 稱讚念 3～5 次（每 2～3 題一句），每一句都是 PRAISE、都在 manifest", s.okN === 10 && s.praiseN === praises.length && praises.length >= 3 && praises.length <= 5 && praises.every(t => MAN.has(t)), JSON.stringify({ okN: s.okN, praiseN: s.praiseN, praises }));
+    ok("6 級以上：除了稱讚和固定台詞，什麼都沒念", sp.every(t => LINE_SET.has(t)), JSON.stringify(sp));
+    // 守門：6 級以上丟沒錄音的句子進去 → 不念、blocked＋1；PRAISE 可以念
+    await startG1(p, 7, [{ op: "-", a: 13, b: 5 }]); await readyAt(p, 0);
+    const k = await nSpoken(p);
+    await p.evaluate(() => { window.__zyHop.say("四加三等於七"); window.__zyHop.say("十三"); window.__zyHop.say("哇！"); });
+    const gs = (await spokenFrom(p, k)).map(x => x.text);
+    ok("6 級以上的守門：沒錄音的句子（算式、10 以上的數）不念，稱讚照念", JSON.stringify(gs) === JSON.stringify(["哇！"]) && (await S(p)).blocked === 2, JSON.stringify({ gs, blocked: (await S(p)).blocked }));
+    await startWith(p, 1, [{ op: "+", a: 1, b: 2 }]); await readyAt(p, 0);
+    const k1 = await nSpoken(p); await p.evaluate(() => window.__zyHop.say("一加二等於三"));
+    ok("1～5 級不受守門影響（照舊可以念題目、算式）", (await spokenFrom(p, k1)).some(x => x.text === "一加二等於三") && (await S(p)).blocked === 0);
+    await p.evaluate(() => { window.__spoken.length = 0; });   // 剛剛那局是 1 級（會念題目）：不收進 6 級以上的紀錄
+    await keepSpoken(p, "g8praise"); await close(o, "g8praise");
+  }
+  {
+    // (d) 第二次發呆：手指示範過後再 idle2Ms 沒點 → 青蛙自己示範跳過去、正確那片發亮；不算錯，點對照樣算 right
+    const o = await open(browser, "lv=7&seed=43", { w: 1024, h: 768 }), p = o.p;
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });
+    await startG1(p, 7, [{ op: "-", a: 13, b: 4 }, { op: "-", a: 12, b: 3 }]);
+    await readyAt(p, 0);
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 3000; window.__zyHop.tune.idle2Ms = 3000; });   // 6 倍速：各 0.5 秒
+    await tapPad(p, 13);                                  // 點青蛙站的那片（不算作答）＝用新的時間重新計時
+    const i1 = await until(p, () => window.__zyHop.state().idleN === 1, null, 6000);
+    const k = await nSpoken(p);
+    const i2 = await until(p, () => window.__zyHop.state().idle2N === 1, null, 10000);
+    const must = await readyAt(p, 0, "must", 12000); let s = await S(p);
+    ok("6 級以上第二次發呆：手指示範之後再沒點 → 青蛙自己示範跳到 9、9 發亮、念「我們一起跳跳看」、不算錯", i1 && i2 && must && s.wrong === 0 && s.frogAt === 9 && s.glow === 9 && (await spokenFrom(p, k)).some(x => x.text === LN.together), JSON.stringify({ i1, i2, must, w: s.wrong, at: s.frogAt, glow: s.glow }));
+    await tapPad(p, 11); await sleep(80); s = await S(p);
+    ok("發呆示範後點別片：不算錯、還在等點對", s.wrong === 0 && s.phase === "must");
+    await tapPad(p, 9); await readyAt(p, 1, "ask", 12000); s = await S(p);
+    ok("發呆示範後點對：right 照樣算（right 1、wrong 0）", s.right === 1 && s.wrong === 0 && s.eaten === 1, JSON.stringify({ r: s.right, w: s.wrong }));
+    await keepSpoken(p, "g8idle2"); await close(o, "g8idle2");
+  }
+  {
+    // (e) 一次跳超過 5 下：第 6 下起每下 420ms（2 倍速＝210ms）；答錯示範維持慢速
+    const o = await open(browser, "lv=8&seed=44", { w: 1024, h: 768, speed: 2 }), p = o.p;
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });
+    await startG1(p, 8, [{ op: "+", a: 6, b: 9 }, { op: "-", a: 18, b: 9 }]);
+    await readyAt(p, 0); await answer(p, 15); await readyAt(p, 1, "ask", 15000);
+    let s = await S(p);
+    const g = s.jumpT.slice(1).map((t, i) => t - s.jumpT[i]), early = g.slice(0, 4), late = g.slice(5);
+    ok("跳 9 下：前 5 下每下約 0.31 秒、第 6 下起約 0.21 秒（2 倍速）", g.length === 8 && Math.min(...early) >= 280 && Math.max(...late) < 280 && late.every(x => x >= 190), JSON.stringify(g));
+    await tapPad(p, 12); await readyAt(p, 1, "must", 15000); s = await S(p);
+    const dg = s.jumpT.slice(1).map((t, i) => t - s.jumpT[i]);
+    ok("答錯示範跳 9 下：每下都維持慢速（2 倍速約 0.5 秒）", dg.length === 8 && dg.every(x => x >= 450), JSON.stringify(dg));
+    await close(o, "g8fast");
+  }
+  {
+    // (f) 連對 5 題：青蛙吐一圈泡泡；第 5 題答完：進度那排閃一下（一半了）
+    const o = await open(browser, "lv=6&seed=45", { w: 1024, h: 768 }), p = o.p;
+    await p.evaluate(() => { window.__zyHop.tune.idleMs = 600000; window.__zyHop.tune.idle2Ms = 600000; });
+    await startG1(p, 6, [{ op: "+", a: 8, b: 4 }, { op: "+", a: 9, b: 3 }, { op: "+", a: 7, b: 5 }, { op: "+", a: 6, b: 5 }, { op: "+", a: 9, b: 2 }, { op: "+", a: 8, b: 5 }]);
+    await p.evaluate(() => { window.__bubMax = 0; window.__progAnim = 0; clearInterval(window.__bubT); window.__bubT = setInterval(() => { window.__bubMax = Math.max(window.__bubMax, document.querySelectorAll(".hop-bubble").length); window.__progAnim = Math.max(window.__progAnim, document.querySelector(".hop-prog").getAnimations().length); }, 10); });
+    let bub4 = -1, half4 = -1;
+    for (let i = 0; i < 5; i++) { await readyAt(p, i, "ask", 12000); if (i === 4) { const t = await S(p); bub4 = t.bubbles; half4 = t.halfN; } await answer(p, (await S(p)).q.ans); }
+    await readyAt(p, 5, "ask", 12000); const s = await S(p);
+    ok("連對 5 題：青蛙吐一圈泡泡（第 4 題還沒有）", bub4 === 0 && s.bubbles === 1 && (await p.evaluate(() => window.__bubMax)) >= 8, JSON.stringify({ bub4, bubbles: s.bubbles }));
+    ok("第 5 題答完：進度蜻蜓那排閃一下（只閃一次）", half4 === 0 && s.halfN === 1 && (await p.evaluate(() => window.__progAnim)) >= 1, JSON.stringify({ half4, halfN: s.halfN }));
+    await keepSpoken(p, "g8bub"); await close(o, "g8bub");
   }
 
   // ----- G6. 6 級以上念出的每一句都已經錄好（manifest.json）而且只會是那幾句固定台詞 -----

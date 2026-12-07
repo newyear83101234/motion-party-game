@@ -139,9 +139,41 @@
 .fr-two .fr-nb { padding: 0 0.14em; border-radius: 0.2em; }
 .fr-two .fr-nb-add { background: #cfe8ff; box-shadow: inset 0 0 0 0.05em #4dabf7; }
 .fr-two .fr-nb-sub { background: #f6d7a7; box-shadow: inset 0 0 0 0.05em #b97a3e; }
-/* Lv10：箱子（一箱 10 顆；木箱＋露出一顆水果＋印 10） */
-.fr-lv10 .fr-frame:not(.fr-frame2) { background: #ecd9b8; }
-.fr-lv10 .fr-frame:not(.fr-frame2) .fr-cell { background: rgba(141, 85, 36, 0.12); }
+/* 9～10 級（.fr-lv10）：箱子（一箱 10 顆；木箱＋箱面 2×5 小點＋印 10），第一盒（.fr-frame1）放箱子 */
+.fr-lv10 .fr-frame1 { background: #ecd9b8; }
+.fr-lv10 .fr-frame1 .fr-cell { background: rgba(141, 85, 36, 0.12); }
+/* 10 級（.fr-three）：多一盒零散的（拆一箱時零散最多 18 顆）。排法：全部上下（預設）、全部左右（.fr-row）、箱子一邊＋兩盒零散一邊（.fr-mix） */
+.fr-frame3 { display: none; }
+.fr-three .fr-frame3 { display: grid; }
+.fr-three.fr-mix .fr-bk { display: grid; grid-template-columns: auto auto; align-items: center; justify-items: center; gap: calc(var(--c) * 0.36); }
+.fr-three.fr-mix .fr-frame1 { grid-row: 1 / span 2; }
+.fr-three.fr-mix:not(.fr-tall) .fr-bk { row-gap: calc(var(--c) * 0.2); }   /* 手機橫放最扁：兩盒零散上下貼近一點，格子才保得住 40px */
+.fr-three.fr-mix.fr-tall .fr-frame1 { grid-row: auto; grid-column: 1 / span 2; }
+/* 打包（10 級進位）：零散那盒蓋上木蓋子、印 10 */
+.fr-lid { position: absolute; inset: calc(var(--c) * -0.05); z-index: 6; display: flex; align-items: center; justify-content: center; border-radius: calc(var(--c) * 0.25); transform-origin: 50% 0;
+  background: repeating-linear-gradient(0deg, #dba864 0 30%, #b97a3e 30% 34%); border: max(3px, calc(var(--c) * 0.07)) solid #8d5524; box-shadow: 0 calc(var(--c) * 0.08) 0 rgba(70, 35, 10, 0.3); pointer-events: none; }
+.fr-lid b { padding: 0 0.2em; border-radius: 0.2em; background: #fff8e6; color: #7a4310; font-size: calc(var(--c) * 0.75); font-weight: 900; line-height: 1.15; }
+.fr-crate-dots > i.fr-dn { background: #4dabf7; }          /* 打包成的箱子：新來的那幾顆畫藍色（看得出「7 顆加 3 顆湊成一箱」） */
+.fr-crate.fr-packed .fr-crate-box { box-shadow: 0 0 0 max(2px, calc(var(--c) * 0.05)) #4dabf7, 0 calc(var(--c) * 0.04) 0 rgba(70, 35, 10, 0.3); }
+.fr-crate.fr-new .fr-crate-box { box-shadow: 0 0 0 max(2px, calc(var(--c) * 0.05)) #4dabf7, 0 calc(var(--c) * 0.04) 0 rgba(70, 35, 10, 0.3); }
+.fr-crate.fr-new::before { display: none; }
+.fr-crate.fr-opening .fr-crate-box { border-color: #ffb300; }
+/* 9～10 級算式卡：十位數字＝木箱色（幾箱）、個位數字＝這題水果的顏色（幾顆零散的） */
+.fr-eq-t .fr-dt, .fr-eq-t .fr-do { font-style: normal; }
+.fr-eq-t .fr-dt { color: #8d5524; text-decoration: underline; text-decoration-color: #dba864; text-decoration-thickness: 0.09em; text-underline-offset: 0.08em; }
+.fr-eq-t .fr-do { color: var(--fo, #24515c); }
+/* 6～8 級：滿盒的 10 牌可以點（＝整盒數 10） */
+.fr-two .fr-frame.fr-full .fr-ten { pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+/* 手指示範停在下一顆上方：浮一個「？」 */
+.fr-qbub { position: absolute; z-index: 21; translate: -50% -105%; min-width: calc(var(--c) * 0.62); height: calc(var(--c) * 0.62); box-sizing: border-box; padding: 0 0.15em; border-radius: calc(var(--c) * 0.31);
+  background: #ff9f43; color: #fff; font-size: calc(var(--c) * 0.48); font-weight: 900; line-height: calc(var(--c) * 0.62); text-align: center; box-shadow: 0 0 0 max(2px, calc(var(--c) * 0.05)) #fff; pointer-events: none; }
+/* 答對：數字飛進 ？、一圈星星；連對 5 的水果花；第 5 題果汁噴一下 */
+.fr-flynum { position: absolute; z-index: 23; font-weight: 900; color: #2f9e44; line-height: 1; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 0.12em #fff, 0 0 0.12em #fff; }
+.fr-star { position: absolute; z-index: 22; width: calc(var(--c) * 0.42); height: calc(var(--c) * 0.42); background: #ffc93c; pointer-events: none;
+  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.fr-fruit.fr-shower { position: absolute; inset: auto; width: calc(var(--c) * 0.75); height: calc(var(--c) * 0.75); z-index: 21; pointer-events: none; cursor: default; }
+.fr-drop { position: absolute; z-index: 21; width: calc(var(--c) * 0.26); height: calc(var(--c) * 0.26); border-radius: 50% 50% 50% 0; rotate: -45deg; background: var(--dc, #e03131); pointer-events: none; }
 .fr-crate-box { position: absolute; inset: 5% 2% 3%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5%; border-radius: 12%;
   background: repeating-linear-gradient(0deg, #dba864 0 30%, #b97a3e 30% 34%); border: max(2px, calc(var(--c) * 0.05)) solid #8d5524; box-shadow: 0 calc(var(--c) * 0.04) 0 rgba(70, 35, 10, 0.3); }
 /* 箱面：2×5 小點（十格的縮小版＝裡面有 10 顆；顏色 --fc＝這題的水果） */

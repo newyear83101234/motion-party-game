@@ -43,7 +43,7 @@ const fits = p => p.evaluate(() => { const d = document.querySelector("#games .d
     ok(`清單分組：${ISL.map(i => i[1]).join("、")}（照這個順序）`, L.map(g => g.isle).join() === ISL.map(i => i[0]).join() && L.map(g => g.name).join() === ISL.map(i => i[1]).join(), JSON.stringify(L.map(g => [g.isle, g.name])));
     const grp = k => L.find(g => g.isle === k) || { cards: [], name: "", lock: "" };
     const main = grp("main"), town = grp("town"), rb = grp("rainbow");
-    if (hasMath) { const mt = grp("math"); ok("數學島（20 張；其實 0 張就開）：整組沒鎖、水果籃／跳荷葉兩張都沒鎖", !mt.locked && !mt.lock && mt.cards.map(c => c.m).join() === "fruit,hop" && mt.cards.every(c => !c.locked), JSON.stringify(mt)); }
+    if (hasMath) { const mt = grp("math"); ok("數學島（20 張；其實 0 張就開）：整組沒鎖、水果籃／跳荷葉／射泡泡／小商店四張都沒鎖", !mt.locked && !mt.lock && mt.cards.map(c => c.m).join() === "fruit,hop,pop,shop" && mt.cards.every(c => !c.locked), JSON.stringify(mt)); }
     else out.push("NOTE  3D 還沒有數學島的建築：🗺️ 清單沒有數學島那組（3D 接好後這支會自動驗）");
     if (hasMu) { const mu = grp("music"); ok("音樂島（20 張 < 40）：整組鎖著、標題寫「🔒 40」、唱片行／接接樂兩張都有 🔒", mu.locked && mu.lock === "🔒 40" && mu.cards.map(c => c.m).sort().join() === "catch,records" && mu.cards.every(c => c.locked), JSON.stringify(mu)); }
     else out.push("NOTE  3D 還沒有音樂島的建築：🗺️ 清單沒有音樂島那組（3D 接好後這支會自動驗）");
