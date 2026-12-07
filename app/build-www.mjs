@@ -46,11 +46,11 @@ const PATCHES = [
     find: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n',
     replace: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n  if (window.DrawApp?.saveImage) return window.DrawApp.saveImage(blob, name);   // App 版（build-www.mjs 加的）\n' },
   { file: "draw.html", why: "掛上 App 專用樣式",
-    find: '  <link rel="stylesheet" href="css/draw.css?v=12">\n',
-    replace: '  <link rel="stylesheet" href="css/draw.css?v=12">\n  <link rel="stylesheet" href="css/draw-app.css">\n' },
+    find: '  <link rel="stylesheet" href="css/draw.css?v=13">\n',
+    replace: '  <link rel="stylesheet" href="css/draw.css?v=13">\n  <link rel="stylesheet" href="css/draw-app.css">\n' },
   { file: "draw.html", why: "掛上 App 專用程式（要比 draw.js 先跑：家長關卡在 window 的捕獲階段攔點擊）",
-    find: '  <script type="module" src="js/draw.js?v=12"></script>\n',
-    replace: '  <script src="js/draw-app.js"></script>\n  <script type="module" src="js/draw.js?v=12"></script>\n' },
+    find: '  <script type="module" src="js/draw.js?v=13"></script>\n',
+    replace: '  <script src="js/draw-app.js"></script>\n  <script type="module" src="js/draw.js?v=13"></script>\n' },
 ];
 // 網頁版改 ?v= 版號時，上面含 ?v=12 的修補點會對不上而停下來：把這裡的版號一起改掉即可
 // （也可以改成自動抓，但「停下來讓人看一眼」比較安全：版號變了常常代表程式也改了）
