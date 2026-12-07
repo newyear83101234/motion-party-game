@@ -1,0 +1,48 @@
+# 畫畫樂園 iPad App：在 GitHub 的 Mac 上「試編譯」一次（不簽章、不上傳），確認 Xcode 專案編得過。
+# 真正簽章與上傳 App Store 走 codemagic.yaml；這支只是沒有 Mac 時的健康檢查（公開 repo 的 macOS 執行時間免費）。
+# 只在 App 相關檔案改動、或手動按 Run workflow 時跑；不會部署任何東西。
+name: 畫畫樂園 App 試編譯
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [master]
+    paths:
+      - "app/**"
+      - "codemagic.yaml"
+      - ".github/workflows/draw-app-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ios-build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 選 Xcode 26（跟 codemagic.yaml 一樣不用 27）
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "這台沒有 Xcode 26："; ls -d /Applications/Xcode*; exit 1; fi
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: 產生 App 內容並同步到 iOS 專案
+        working-directory: app
+        run: |
+          npm ci
+          node build-www.mjs
+          node ios-setup.mjs --check
+          npx cap sync ios
+      - name: 編譯（不簽章）
+        run: |
+          set -o pipefail
+          xcodebuild -project app/ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -40
+          test -d build/dd/Build/Products/Release-iphoneos/App.app
+          du -sh build/dd/Build/Products/Release-iphoneos/App.app
+          /usr/libexec/PlistBuddy -c "Print :UIRequiresFullScreen" -c "Print :MinimumOSVersion" build/dd/Build/Products/Release-iphoneos/App.app/Info.plist

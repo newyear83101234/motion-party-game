@@ -1,0 +1,9 @@
+{
+ "file": "audio/draw/bgm.mp3",
+ "loopStart": 0.5,
+ "loopEnd": 80.5,
+ "lufs": -18.5,
+ "bpm": 96.0,
+ "source": "app/make-bgm.py（程式合成：自寫旋律、自製音色，無外部素材）",
+ "license": "自製（開發者所有）"
+}

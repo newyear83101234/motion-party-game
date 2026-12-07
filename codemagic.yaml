@@ -17,7 +17,7 @@ workflows:
         distribution_type: app_store   # Codemagic 用 API 金鑰自動產生發佈憑證與描述檔，不用 Mac、不用碰 .p12
         bundle_identifier: io.github.newyear83101234.drawpark
       node: 22
-      xcode: latest   # Apple 2026-04-28 起要求用 Xcode 26／iOS 26 SDK 打包
+      xcode: 26.4     # Apple 2026-04-28 起要求 Xcode 26／iOS 26 SDK。刻意不用 latest（＝Xcode 27）：用 iOS 27 SDK 打包時 UIRequiresFullScreen 失效、iPad 可被拉成小視窗（TN3192），先固定 26.x，等 Apple 公告強制 iOS 27 SDK 再升
     scripts:
       - name: 安裝套件
         working_directory: app

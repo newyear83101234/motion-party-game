@@ -45,6 +45,8 @@ const PATCHES = [
   { file: "js/draw-gallery.js", why: "存相簿：App 裡改走原生（app/overlay/js/draw-app.js 的 DrawApp.saveImage）",
     find: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n',
     replace: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n  if (window.DrawApp?.saveImage) return window.DrawApp.saveImage(blob, name);   // App 版（build-www.mjs 加的）\n' },
+  { file: "js/draw.js", why: "註解裡的別家 App 名稱不帶進上架版",
+    find: "// ── 刮刮樂驚喜（學 Bimi Boo）：", replace: "// ── 刮刮樂驚喜：" },
   { file: "draw.html", why: "掛上 App 專用樣式",
     find: '  <link rel="stylesheet" href="css/draw.css?v=13">\n',
     replace: '  <link rel="stylesheet" href="css/draw.css?v=13">\n  <link rel="stylesheet" href="css/draw-app.css">\n' },
@@ -109,6 +111,7 @@ let skipped = 0, copied = 0;
 for (const f of srcFiles) {
   const r = rel(f);
   if (EXCLUDE.some(re => re.test(r))) { skipped++; continue; }
+  if (/^IMAGE\/draw\/lineart\/test-/.test(r)) continue;   // 開發用測試幾何圖（index.json 標 test:true）不進 App
   copy(f, path.join(OUT, r === "draw.html" ? "index.html" : r));   // Capacitor 預設開 index.html
   copied++;
 }
@@ -125,7 +128,7 @@ if (skipped !== 38) die(`拿掉的獵魔女團檔案應該是 38 個，實際 ${
   if (t0 - d.themes.length !== 1 || a0 - d.arts.length !== 10) die(`index.json 應拿掉 1 主題 10 張，實際 ${t0 - d.themes.length} 主題 ${a0 - d.arts.length} 張`);
   // 跟網頁版一樣「一行一筆」，方便比對
   fs.writeFileSync(p, '{\n  "themes": [\n' + d.themes.map(t => "    " + JSON.stringify(t)).join(",\n") + '\n  ],\n  "arts": [\n'
-    + d.arts.map(a => "    " + JSON.stringify(a)).join(",\n") + "\n  ]\n}\n");
+    + d.arts.filter(a => !a.test).map(a =>"    " + JSON.stringify(a)).join(",\n") + "\n  ]\n}\n");
 }
 {
   const p = path.join(OUT, "IMAGE/draw/lineart/palette/list.json");
@@ -146,6 +149,19 @@ for (const pt of PATCHES) {
 
 // App 專用檔
 for (const f of walk(OVERLAY)) copy(f, path.join(OUT, path.relative(OVERLAY, f)));
+
+// 背景音樂：網頁版那首是 Gemini Lyria 生成（Gemini API 條款不允許給 18 歲以下使用的服務），App 改用自製曲（app/make-bgm.py）
+{
+  const mp3 = path.join(ASSETS, "bgm-app.mp3"), meta = path.join(ASSETS, "bgm-app.json");
+  if (!fs.existsSync(mp3) || !fs.existsSync(meta)) die("沒有 App 背景音樂：請執行 python app/make-bgm.py");
+  const p = path.join(OUT, "audio/draw/audio.json");
+  const d = JSON.parse(fs.readFileSync(p, "utf8"));
+  if (!d.bgm) die("audio.json 沒有 bgm 欄位：網頁版音樂設定改過了，請檢查");
+  d.bgm = JSON.parse(fs.readFileSync(meta, "utf8"));
+  copy(mp3, path.join(OUT, d.bgm.file));
+  fs.writeFileSync(p, JSON.stringify(d));
+  fs.rmSync(path.join(OUT, "audio/draw/CREDITS.md"), { force: true });
+}
 
 // 字型：App 介面用到的中文字必須都在子集裡
 const textFiles = walk(OUT).filter(f => /\.(html|js)$/.test(f));

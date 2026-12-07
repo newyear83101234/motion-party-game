@@ -110,7 +110,7 @@
     ["p", "「存到相簿」要大人答對題目，才會打開 iPad 的分享選單；由大人選「儲存影像」存進照片，或自己決定傳給誰。App 本身不會把畫傳出去。"],
     ["p", "完整的隱私權政策與聯絡方式，請看 App Store 上這個 App 的頁面。"],
     ["h", "素材來源"],
-    ["p", "字型：jf open 粉圓（SIL Open Font License 1.1）。音效：Kenney、Freesound（CC0 公眾領域）與自製。背景音樂與圖案：開發者用 AI 工具製作。"],
+    ["p", "字型：jf open 粉圓（SIL Open Font License 1.1）。音效：Kenney、Freesound（CC0 公眾領域）與自製。背景音樂：開發者用程式自製。圖案：開發者用 AI 工具製作。"],
   ];
   function about() {
     const box = el("div", "app-gate app-about"), card = el("div", "ag-card ab-card");
