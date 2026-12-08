@@ -33,3 +33,11 @@
 .ab-body h3:first-child { margin-top: 0; font-size: 32px; }
 .ab-body p { margin: 6px 0; font-size: 20px; line-height: 1.7; }
 .ab-ver { color: #a8957a; font-size: 16px !important; }
+
+/* 關於頁內容比畫面長時：底部淡出，看得出下面還有、可以往上滑 */
+.ab-card::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; border-radius: 0 0 32px 32px; background: linear-gradient(rgba(255, 255, 255, 0), #fff 78%); pointer-events: none; }
+.ab-body { padding-bottom: 44px; }
+
+/* 拍照後的「存到相簿」鈕：網頁版把圖示濾成全白，變成一塊白色看不出是什麼；App 版用原本的彩色圖示、白底綠框 */
+.app #snapSave { background: linear-gradient(#fff, #eafbe9); border: 6px solid #3fb24f; }
+.app #snapSave .ico { filter: none; }

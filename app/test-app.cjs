@@ -78,11 +78,12 @@ function zhNum(s) { if (!s.includes("十")) return D.indexOf(s); const [a, b] = 
   await p.tap(".app-gate .ag-close"); await p.waitForTimeout(400);
   check("按 ✖ → 關卡關掉、設定沒打開", !(await gateOn()) && !(await setOn()));
   await p.tap("#tSet"); await p.waitForTimeout(300);
-  await answer(false); await answer(false); await answer(false); await p.waitForTimeout(400);
-  check("連錯 3 次 → 關卡自己關掉", !(await gateOn()) && !(await setOn()));
+  await answer(false); await answer(false); await p.waitForTimeout(400);   // 前面已經錯 1 次：按 ✖ 重開不會歸零，再錯 2 次就鎖
+  check("答錯次數跨關卡累計（✖ 關掉重開躲不掉）：共錯 3 次 → 關卡自己關掉", !(await gateOn()) && !(await setOn()));
   await p.tap("#tSet"); await p.waitForTimeout(300);
   const lockTxt = await p.evaluate(() => document.querySelector(".app-gate .ag-q")?.textContent || "");
   check("連錯 3 次後 1 分鐘內再按 → 只顯示「請稍後再試」、沒有新題目", lockTxt.includes("秒後再試") && await p.locator(".app-gate .ag-key").count() === 0, lockTxt);
+  check("鎖定時間有存起來（把 App 滑掉重開也還在鎖）", await p.evaluate(() => +localStorage.getItem("drawAppGateLock") > Date.now()));
   await p.waitForTimeout(2900);
   check("冷卻提示自己關掉、設定沒打開", !(await gateOn()) && !(await setOn()));
   await p.evaluate(() => { const real = Date.now.bind(Date), t0 = real(); Date.now = () => t0 + 61000 + (real() - t0); });   // 測試用：把時鐘撥到 1 分鐘後

@@ -15,7 +15,10 @@
   const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
   const TRIES = 3, LOCK_MS = 60000;   // 連錯 3 次 → 1 分鐘內不出新題（不讓小孩一直換題亂猜）
   let gateOpen = null;   // 正在顯示的關卡（一次只開一個）
-  let lockUntil = 0;
+  // 答錯次數跨關卡累計（答對才歸零），鎖定時間存起來：關掉題目重開、或把 App 滑掉重開，都躲不掉冷卻
+  const LOCK_KEY = "drawAppGateLock";
+  let fails = 0, lockUntil = 0;
+  try { const v = +localStorage.getItem(LOCK_KEY) || 0; if (v > Date.now() && v < Date.now() + LOCK_MS * 2) lockUntil = v; } catch { /* 讀不到就當沒鎖 */ }
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -32,7 +35,7 @@
   function gate(why) {
     if (gateOpen) return gateOpen.promise;
     if (Date.now() < lockUntil) { const promise = locked(); gateOpen = { promise }; promise.then(() => { gateOpen = null; }); return promise; }
-    let done, a, b, typed = "", left = TRIES;
+    let done, a, b, typed = "";
     const promise = new Promise(r => { done = r; });
     const box = el("div", "app-gate"), card = el("div", "ag-card");
     const title = el("p", "ag-title", "請大人來回答"), sub = el("p", "ag-sub", why ? `（${why}）` : "");
@@ -48,10 +51,10 @@
     }
     function submit() {
       if (!typed) return;
-      if (+typed === a * b) { finish(true); return; }
-      left--;
+      if (+typed === a * b) { fails = 0; finish(true); return; }
+      fails++;
       card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
-      if (left <= 0) { lockUntil = Date.now() + LOCK_MS; setTimeout(() => finish(false), 350); return; }
+      if (fails >= TRIES) { fails = 0; lockUntil = Date.now() + LOCK_MS; try { localStorage.setItem(LOCK_KEY, String(lockUntil)); } catch { /* 存不了就只鎖這一次開啟 */ } setTimeout(() => finish(false), 350); return; }
       ask();
     }
     for (const k of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✔"]) {
@@ -161,6 +164,7 @@
   async function saveImage(blob, name = "我的畫.png") {
     if (busy) return "cancel";   // 分享選單開著時又點一下：不要再開一次
     if (!(await gate("存到相簿"))) return "cancel";
+    if (busy) return "cancel";   // 題目開著時點了兩次存檔：兩邊都會等到同一題答對，只讓第一個往下走
     const P = plugins();
     if (!P) throw new Error("找不到存相簿的原生功能");
     busy = true;

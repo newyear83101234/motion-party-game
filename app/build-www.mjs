@@ -44,13 +44,20 @@ const PATCHES = [
     find: '#world[data-theme="kpop"] .w-bg { background:\n  radial-gradient(circle at 50% 18%, rgba(255, 220, 120, .55) 0 6%, transparent 14%),\n  linear-gradient(#3b2a7a 0%, #b86bd6 40%, #4a2f8f 40.3%, #2e1d63 100%); }\n', replace: "" },
   { file: "js/draw-gallery.js", why: "存相簿：App 裡改走原生（app/overlay/js/draw-app.js 的 DrawApp.saveImage）",
     find: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n',
-    replace: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n  if (window.DrawApp?.saveImage) return window.DrawApp.saveImage(blob, name);   // App 版（build-www.mjs 加的）\n' },
+    replace: 'export async function saveToPhotos(blob, name = "我的畫.png") {\n  if (!window.DrawApp?.saveImage) throw new Error("App 模組沒載入");   // App 版（build-www.mjs 加的）：寧可存檔失敗，也不退回沒有家長關卡的網頁存法\n  return window.DrawApp.saveImage(blob, name);\n' },
   { file: "js/draw.js", why: "註解裡的別家 App 名稱不帶進上架版",
     find: "// ── 刮刮樂驚喜（學 Bimi Boo）：", replace: "// ── 刮刮樂驚喜：" },
   { file: "draw.html", why: "「我的世界」是 Minecraft 的中文名，商店政策不能出現別家 App 名稱 → 改「我的小世界」",
     find: 'aria-label="我的世界" data-label="我的世界"', replace: 'aria-label="我的小世界" data-label="我的小世界"' },
   { file: "draw.html", why: "同上（慶祝欄按鈕的語音標籤）",
     find: 'aria-label="放進我的世界"', replace: 'aria-label="放進我的小世界"' },
+  { file: "js/draw.js", why: "上一張最後用橡皮擦，開新的一張時換回畫筆（不然小孩一畫什麼都沒出現）",
+    find: "    S.art = a; S.workId = null; S.done = false; S.autoOff = false;\n",
+    replace: "    S.art = a; S.workId = null; S.done = false; S.autoOff = false;\n    if (S.tool === 'eraser') { S.tool = 'brush'; const bb = $('[data-tool=\"brush\"]'); $$('.tool').forEach(x => x.classList.toggle('on', x === bb)); refreshDims(); }   // App 版（build-www.mjs 加的）\n" },
+  { file: "js/draw.js", why: "App 不連網，載入失敗的提示不能叫人連上網路",
+    find: "載入失敗，請連上網路再開一次", replace: "載入失敗，請把 App 關掉再開一次" },
+  { file: "draw.html", why: "網頁版的「加入主畫面」設定檔 App 用不到（檔案也沒複製進來）",
+    find: '  <link rel="manifest" href="draw.webmanifest?v=13">\n', replace: "" },
   { file: "draw.html", why: "掛上 App 專用樣式",
     find: '  <link rel="stylesheet" href="css/draw.css?v=13">\n',
     replace: '  <link rel="stylesheet" href="css/draw.css?v=13">\n  <link rel="stylesheet" href="css/draw-app.css">\n' },
@@ -58,7 +65,7 @@ const PATCHES = [
     find: '  <script type="module" src="js/draw.js?v=13"></script>\n',
     replace: '  <script src="js/draw-app.js"></script>\n  <script type="module" src="js/draw.js?v=13"></script>\n' },
 ];
-// 網頁版改 ?v= 版號時，上面含 ?v=12 的修補點會對不上而停下來：把這裡的版號一起改掉即可
+// 網頁版改 ?v= 版號時，上面含 ?v=13 的修補點會對不上而停下來：把這裡的版號一起改掉即可
 // （也可以改成自動抓，但「停下來讓人看一眼」比較安全：版號變了常常代表程式也改了）
 
 // ── 小工具 ──
@@ -148,7 +155,7 @@ for (const pt of PATCHES) {
   const s = fs.readFileSync(p, "utf8").replace(/\r\n/g, "\n");   // Windows 取出來是 CRLF、雲端 Mac 是 LF：統一成 LF 再比對
   const n = count(s, pt.find);
   if (n !== 1) die(`修補點對不上（${pt.file}：${pt.why}）：要找的原字串出現 ${n} 次（應為 1）。網頁版程式改過了，請更新 app/build-www.mjs 的 PATCHES。`);
-  fs.writeFileSync(p, s.replace(pt.find, pt.replace));
+  fs.writeFileSync(p, s.replace(pt.find, () => pt.replace));   // 用函式：替換字串裡的 $ 才不會被當特殊符號
 }
 
 // App 專用檔
@@ -170,6 +177,8 @@ for (const f of walk(OVERLAY)) copy(f, path.join(OUT, path.relative(OVERLAY, f))
 // 字型：App 介面用到的中文字必須都在子集裡
 const textFiles = walk(OUT).filter(f => /\.(html|js)$/.test(f));
 const need = cjkChars(textFiles);
+// 主題名稱、圖名寫在線稿清單裡，也會顯示在畫面上
+for (const ch of JSON.stringify(Object.values(JSON.parse(fs.readFileSync(path.join(OUT, "IMAGE/draw/lineart/index.json"), "utf8"))))) { const c = ch.codePointAt(0); if ((c >= 0x3000 && c <= 0x9fff) || (c >= 0xff00 && c <= 0xffef)) need.add(ch); }
 if (want.has("--font")) await makeFont(need);
 const fontPath = path.join(ASSETS, "huninn-app.woff2"), charsPath = path.join(ASSETS, "huninn-app.chars.txt");
 if (!fs.existsSync(fontPath) || !fs.existsSync(charsPath)) die("沒有 App 字型：請執行 node app/build-www.mjs --font（要網路）");
@@ -195,6 +204,17 @@ for (const f of walk(OUT)) {
     if (/^(https?:)?\/\/www\.w3\.org\//.test(u[0])) continue;   // SVG 命名空間字串，不會連線
     if (!/^https?:/i.test(u[0]) && !/^\/\//.test(u[0])) continue;
     problems.push(`${r} 有網址：${u[0].slice(0, 80)}`);
+  }
+}
+// 程式裡寫到的檔案都要真的在 App 裡（副檔名白名單會靜靜丟掉沒列到的檔，這裡把關）
+for (const f of walk(OUT).filter(f => /\.(html|js|css)$/.test(f))) {
+  const r = path.relative(OUT, f).split(path.sep).join("/"), s = fs.readFileSync(f, "utf8");
+  const refs = new Set();
+  for (const m of s.matchAll(/["'`(]((?:\.\.\/)?(?:js|css|IMAGE|audio|fonts)\/[A-Za-z0-9_\-./]+\.[a-z0-9]{2,5})(?:\?[^"'`)]*)?["'`)]/g)) refs.add(m[1]);
+  if (f.endsWith(".html")) for (const m of s.matchAll(/(?:href|src)="([^"#?:]+)(?:\?[^"]*)?"/g)) refs.add(m[1]);
+  for (const ref of refs) {
+    const p = ref.startsWith("../") ? path.join(path.dirname(f), ref) : path.join(OUT, ref);
+    if (!fs.existsSync(p)) problems.push(`${r} 用到的檔不在 App 裡：${ref}`);
   }
 }
 if (problems.length) die("App 檢查沒過：\n  " + problems.slice(0, 30).join("\n  "));
