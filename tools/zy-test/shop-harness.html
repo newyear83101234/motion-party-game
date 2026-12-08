@@ -6,7 +6,7 @@
 <title>小商店買東西 試玩</title>
 <!-- 獨立試玩頁（不經過主程式）：python -m http.server 8765（專案根目錄）→ http://127.0.0.1:8765/tools/zy-test/shop-harness.html
      參數：?lv=3 開哪一級（1～10；6 級以上＝一年級）｜?speed=4 本局計時器快 4 倍（動畫本身不變快）｜?seed=1 固定亂數｜?ann=1 跑主程式的自動注音
-          ?idle=3000 發呆幾毫秒自動數錢示範（0＝關掉）｜?clean=1 收起試玩工具列（截圖用）｜?noend=1 say／talk 永遠不回 onEnd（測保險計時）｜?talk=0 說明語音關掉（talk 立刻 onEnd、不念）｜?sound=1 有音效
+          ?idle=3000 發呆幾毫秒自動數錢示範（0＝關掉）｜?acthint=4000 ?actauto=9000 等小孩動手時幾毫秒出現手指／自動幫他做（0＝關掉）｜?clean=1 收起試玩工具列（截圖用）｜?noend=1 say／talk 永遠不回 onEnd（測保險計時）｜?talk=0 說明語音關掉（talk 立刻 onEnd、不念）｜?sound=1 有音效
      假的 api：say／talk 印在左下角＋console，並記到 window.__spoken（{ k: "say"|"talk", text, t }）；later 用 setTimeout（暫停時延後、除以 speed）。
      左上角的 🏠🎵 是假的主程式圓鈕（看會不會跟遊戲擋到）：🏠＝暫停／繼續 -->
 <link rel="stylesheet" href="../../css/zhuyin.css">
@@ -67,6 +67,8 @@
   const root = document.getElementById("shopRoot");
   const game = mod.createShopGame(root, api);
   if (Q.has("idle")) window.__zyShop.tune({ idle: +Q.get("idle") || 1e9 });   // 發呆自動示範的秒數（毫秒）；idle=0＝關掉（自動測試預設關）
+  if (Q.has("acthint")) window.__zyShop.tune({ actHint: +Q.get("acthint") || 1e9 });   // act 階段幾毫秒沒點出現手指（0＝關掉）
+  if (Q.has("actauto")) window.__zyShop.tune({ actAuto: +Q.get("actauto") || 1e9 });   // act 階段幾毫秒沒點自動幫他做（0＝關掉；自動測試預設關）
   const setPaused = v => { paused = !!v; document.getElementById("homeBtn").classList.toggle("on", paused); };
   window.__lab = { mod, game, api, calls, setPaused, paused: () => paused, speed };
 
