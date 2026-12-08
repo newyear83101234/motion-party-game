@@ -1,5 +1,5 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=9";
+import * as C from "./blocks-core.js?v=10";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -295,15 +295,18 @@ function gemSprite(t, s) {
 const probe = document.createElement("div");
 probe.style.cssText = "position:fixed;top:0;left:0;height:0;padding-top:env(safe-area-inset-top);visibility:hidden";
 document.body.appendChild(probe);
+let lastDpr = 0;
 function layout() {
-  W = window.innerWidth; H = window.innerHeight;
+  const w0 = window.innerWidth, h0 = window.innerHeight, d0 = window.devicePixelRatio || 1;
+  if (L.B && w0 === W && h0 === H && d0 === lastDpr) { wake(); return; }
+  lastDpr = d0; W = w0; H = h0;
   // 畫布像素上限約 400 萬：手機不受影響（維持最高 2.5 倍），平板這種大螢幕才降一點，不然每幀要塗的面積太大會掉幀、發燙
   DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2.5, Math.sqrt(4e6 / Math.max(1, W * H))));
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
   bgCv.width = Math.ceil(W / 2); bgCv.height = Math.ceil(H / 2); bgT = -1e9;
   const sa = parseFloat(getComputedStyle(probe).paddingTop) || 0;
   const hud = Math.min(170, Math.max(104, H * 0.17)) + sa;
-  const BS = Math.max(120, Math.floor(Math.min(W - 20, (H - hud - 16) / 1.42, 620)));
+  const BS = Math.max(120, Math.floor(Math.min(W - 20, (H - hud - 16) / 1.42, 700)));
   // 橫放的手機：上下疊會讓棋盤只剩半個畫面高 → 改成「分數在左、棋盤滿高置中、三塊直排在右」
   const BW = Math.max(120, Math.floor(Math.min(H - sa - 16, 620, W - 300)));
   const side = W > H * 1.25 && BW > BS * 1.15;
@@ -319,10 +322,10 @@ function layout() {
     L.slotW = col - 24; L.slotH = sh;
     L.sx = [0, 1, 2].map(() => L.bx + B + col / 2);
     L.sy = [0, 1, 2].map(i => t0 + sh * (i + 0.5));
-    L.hx = col / 2; L.colW = col; L.hud = sa + H * 0.72; L.scoreMax = col * 0.21;
+    L.hx = col / 2; L.colW = col; L.hud = sa + H * 0.72; L.scoreMax = col * 0.3;
   } else {
-    L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + Math.min(free * 0.6, Math.max(free * 0.15, 24)));   // 至少留 24 給連擊提示條
-    const ty = L.by + B + Math.min(free * 0.22, Math.max(0, H - L.by - B - T)) + T / 2;
+    L.bx = Math.round((W - B) / 2); L.by = Math.round(hud + Math.min(free * 0.6, Math.max(free * 0.25, 24)));   // 至少留 24 給連擊提示條
+    const rem = H - L.by - B, ty = L.by + B + Math.max(T / 2, Math.min(rem * 0.46, rem - T / 2 - 6));
     L.slotW = B / 3; L.slotH = T;
     L.sx = [0, 1, 2].map(i => L.bx + L.slotW * (i + 0.5));
     L.sy = [ty, ty, ty];
@@ -330,9 +333,10 @@ function layout() {
   }
   L.ty = L.sy[0];
   L.gx = L.bx + pad; L.gy = L.by + pad;
-  L.tc = cell * 0.6;          // 托盤方塊每格大小（太寬、太高的形狀見 trayCS 自己縮）
-  L.gear = { x: W - 34, y: sa + 36, r: 22 };
-  sprites.clear(); boardImg = null; bgGrad = null;
+  L.tc = cell * (side ? 0.6 : 0.7);          // 托盤方塊每格大小（太寬、太高的形狀見 trayCS 自己縮）
+  L.small = !side && H < 700;
+  L.gear = L.small ? { x: W - 28, y: sa + 26, r: 18 } : { x: W - 34, y: sa + 36, r: 22 };
+  sprites.clear(); textCache.clear(); boardImg = null; bgGrad = null;
   wake();
 }
 // 視窗大小改變（網址列收合會連續觸發）：同一幀只重排一次；轉向後尺寸常晚一拍，再補排一次
@@ -366,6 +370,7 @@ function tone(freq, dur, { type = "sine", vol = 0.3, at = 0, to = 0, attack = 0.
   o.connect(g); g.connect(AU.out); o.start(t); o.stop(t + dur + 0.02);
 }
 const noiseBuf = new Map();
+let gemAt = 0;
 function noise(dur, vol, freq) {
   if (!opts.sound) return; const a = au(); if (!a) return;
   // 同樣長度的雜音只做一次（連消時不用每次重新產生）
@@ -394,11 +399,24 @@ const sfx = {
   win() { [0, 4, 7, 12, 7, 12, 16].forEach((n, i) => tone(semi(523.25, n), 0.28, { type: "triangle", vol: 0.22, at: i * 0.11 })); },
   warn() { tone(660, 0.09, { type: "triangle", vol: 0.16 }); tone(660, 0.09, { type: "triangle", vol: 0.16, at: 0.13 }); },   // 連擊快斷了
   lost() { tone(294, 0.2, { type: "triangle", vol: 0.14, to: 196 }); },
+  tense() { tone(98, 0.16, { vol: 0.3, to: 70 }); tone(98, 0.16, { vol: 0.24, to: 70, at: 0.24 }); },   // 快沒位置了：兩下低音心跳
   mile() { [0, 7, 12, 16, 19, 24].forEach((n, i) => tone(semi(659.25, n), 0.22, { type: "triangle", vol: 0.15, at: 0.1 + i * 0.05 })); },
   deal() { [0, 1, 2].forEach(i => tone(semi(740, i * 2), 0.045, { vol: 0.05, at: 0.08 + i * 0.07 })); },
-  gem() { tone(1568, 0.12, { vol: 0.12 }); tone(2093, 0.15, { vol: 0.1, at: 0.05 }); },
+  gem() { const t = performance.now(); if (t - gemAt < 60) return; gemAt = t; tone(1568, 0.12, { vol: 0.12 }); tone(2093, 0.15, { vol: 0.1, at: 0.05 }); },   // 一次收很多顆不要同時疊響
 };
-const vib = ms => { if (opts.vib && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* 不支援 */ } };
+let hapEl = null, hapBusy = false;
+function iosTick() {
+  if (!hapEl) {
+    hapEl = document.createElement("label"); hapEl.style.cssText = "position:fixed;left:-99px;top:0;opacity:0;pointer-events:none";
+    const i = document.createElement("input"); i.type = "checkbox"; i.setAttribute("switch", ""); hapEl.appendChild(i); document.body.appendChild(hapEl);
+  }
+  hapBusy = true; try { hapEl.click(); } finally { hapBusy = false; }
+}
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const vib = ms => {
+  if (!opts.vib) return;
+  try { if (navigator.vibrate) navigator.vibrate(ms); else if (isIOS) iosTick(); } catch { /* 不支援 */ }
+};
 
 // ── 背景音樂（Suno 生，tools/audio/bb_music.py 剪成無縫循環；ls/le = 循環起點／終點秒數）──
 const BGM = {
@@ -410,7 +428,8 @@ const BGM = {
 const MUS = { buf: {}, loading: {}, failed: {}, cur: null, src: null, gain: null, want: null, level: 1 };
 const MUSIC_VOL = 0.42;
 function fetchTrack(name) {
-  return fetch(BGM[name].src).then(r => { if (!r.ok) throw new Error("BGM " + r.status + " " + BGM[name].src); return r.arrayBuffer(); });
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 20000);
+  return fetch(BGM[name].src, { signal: ac.signal }).then(r => { if (!r.ok) throw new Error("BGM " + r.status + " " + BGM[name].src); return r.arrayBuffer(); }).finally(() => clearTimeout(tm));
 }
 function loadTrack(name) {
   if (MUS.buf[name]) return Promise.resolve(MUS.buf[name]);
@@ -449,6 +468,7 @@ function music(name, level = 1) {
 }
 // 第一次點畫面任何地方：建立音效引擎、把該放的音樂放出來（iOS 一定要在點擊裡）
 ["pointerdown", "pointerup", "touchend", "click"].forEach(evn => document.addEventListener(evn, () => {
+  if (hapBusy) return;   // 觸覺回饋用的假點擊，不算
   const had = !!AU.ctx, a = au();
   if (!had || !MUS.cur || (a && a.state !== "running")) music(MUS.want, MUS.level);
 }, true));
@@ -491,22 +511,54 @@ function scoreTo(target, gain, delay) {
   scoreTw = { from, to: target, t0: now + delay, dur: Math.min(2200, Math.max(300, 380 + 430 * Math.log10(gain + 1))) };
 }
 const lerp = (a, b, t) => a + (b - a) * t;
-function addText(str, x, y, size, color, { dur = 900, delay = 0, stroke = "#1b2466" } = {}) { texts.push({ str, x, y, size, color, stroke, t0: now + delay, dur }); }
 
 // ── 開局 ──
 function resetFx() {
   runId++;
   pops.clear(); bursts = []; parts = []; texts = []; flyGems = []; beams = []; drag = null; backAnim = null;
   trauma = 0; heat = 0; rings = []; badgeT = comboLostT = -1e9; bannerFree = 0; introT = now; scoreTw = null; stickers = []; patT = -1e9; gemShow = 0; titleT = -1e9;
-  trayIn = [now, now + 70, now + 140]; overT = -1; locked = false;
+  trayIn = [now, now + 70, now + 140]; overT = -1; locked = false; tut = null; tightOn = false;
+}
+// 新手第一局（這台裝置從沒玩過）：底下一排只差三格、第一塊剛好補滿 → 第一步就消除，馬上懂玩法
+let tut = null;   // { step: 1 教拖曳／2 講連擊, t0 }
+function tutBoard() {
+  const S = game.S;
+  for (let r = 0; r < C.N; r++) for (let c = 0; c < C.N; c++)
+    S.grid[r][c] = r === 7 && (c < 2 || c > 4) ? { k: (c * 3) % 7, gem: null } : r === 6 && (c === 0 || c === 7) ? { k: 4, gem: null } : null;
+  S.tray = [{ id: "i3h", k: 2, gems: null }, { id: "o2", k: 5, gems: null }, { id: "l3a", k: 0, gems: null }];
+}
+function drawTut() {
+  if (!tut || overT >= 0) return;
+  const t = (now - tut.t0) / 1000;
+  if (tut.step === 2 && t > 7) { tut = null; return; }
+  const lines = tut.step === 1 ? ["把下面的方塊拖進棋盤", "排滿一整排或一整列就消除"] : ["連續消除＝Combo，分數加倍！", "連 3 塊都沒消，Combo 才會斷"];
+  const fs = Math.max(13, L.cell * 0.36), cx = L.bx + L.B / 2, cy = L.gy + L.cell * 2.6, h = fs * 3.4;
+  ctx.save(); ctx.font = font(fs, 800); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const w = Math.min(L.B - 12, Math.max(...lines.map(s => ctx.measureText(s).width)) + fs * 2);
+  ctx.globalAlpha = Math.min(1, t * 3) * (tut.step === 2 ? Math.max(0, Math.min(1, (7 - t) * 2)) : 1);
+  ctx.fillStyle = "rgba(14,20,60,.88)"; rrect(ctx, cx - w / 2, cy - h / 2, w, h, fs * 0.9); ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = "#ffe36a"; ctx.stroke();
+  lines.forEach((s, i) => { ctx.fillStyle = i ? "#ffe36a" : "#fff"; ctx.fillText(s, cx, cy + (i - 0.5) * fs * 1.4 + 1, w - fs); });
+  // 手指從第一塊滑到缺口，一直重播到玩家自己動手
+  const p0 = game.S.tray[0];
+  if (tut.step === 1 && !drag && !backAnim && p0 && p0.id === "i3h" && game.canPlace(0, 7, 2)) {
+    const u = (now % 2200) / 2200, k = easeIO(Math.min(1, u / 0.65)), s = C.SHAPE_BY_ID.i3h, [tx, ty] = cellXY(7, 3), hs = L.cell * 1.05;
+    const x = lerp(L.sx[0], tx + liftX(s), k), y = lerp(L.sy[0], ty + lift(s), k);
+    ctx.globalAlpha = u > 0.85 ? (1 - u) / 0.15 : Math.min(1, u * 8);
+    if (k > 0.05) drawPiece(p0, x - liftX(s), y - lift(s), lerp(trayCS(s), L.cell, k), ctx.globalAlpha * 0.55);
+    ctx.drawImage(emojiSprite("👆", 48), x - hs / 2, y - hs * 0.08, hs, hs);
+  }
+  ctx.restore();
 }
 function startClassic(fresh) {
   const saved = !fresh && store.get("save_classic", null);
   game = null;
   if (saved && !saved.over) try { game = C.createGame({ saved }); } catch { store.del("save_classic"); }   // 存檔壞了就開新局
-  if (!game) { game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
+  let first = false;
+  if (!game) { first = !stats.games && !stats.blocks && !store.get("tut", 0); game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
+  if (first) tutBoard();
   bestAtStart = best = P().b; recordShown = game.S.score > bestAtStart;   // 接著玩的那局已經破過紀錄就不再放一次煙火
-  dispScore = game.S.score; resetFx(); show(null); saveGame();
+  dispScore = game.S.score; resetFx(); if (first) tut = { step: 1, t0: now }; show(null); saveGame();
   if (!onlineTop || onlineTop.dev !== deviceId || !(Date.now() - onlineTop.at < 600000)) netBoard();   // 畫面上「差幾分超過誰」用；10 分鐘內抓過就不重抓
 }
 // ── 追分目標：比現在分數高的人裡最近的一位（或自己的最高分）。名字與分數都是排行榜上真的 ──
@@ -540,7 +592,7 @@ function startLevel(n, fresh, mode = "adventure") {
   gotDisp = {}; chipBump = {};
   game.S.goals.forEach(g => { if (g.t === "gem") gotDisp[g.gem] = g.got; });
   dispScore = game.S.score; resetFx(); show(null); saveGame();
-  titleT = now; titleTxt = mode === "daily" ? "Daily Challenge" : game.S.goals[0].t === "score" ? "Target Score" : "Target Collection";
+  titleT = now; titleTxt = mode === "daily" ? "每日挑戰" : game.S.goals[0].t === "score" ? "目標：分數達標" : "目標：收集寶石";
 }
 function saveGame() {
   if (!game) return;
@@ -608,6 +660,10 @@ function doPlace(i, r, c, from) {
   const ev = game.place(i, r, c);
   if (!ev) return;
   sfx.place(); vib(8);
+  if (tut) {
+    if (ev.lines && tut.step === 1) { tut = { step: 2, t0: now }; store.set("tut", 1); }
+    else if (!ev.lines && game.S.moves >= 8) { tut = null; store.set("tut", 1); }
+  }
   stats.blocks++; stats.lines += ev.lines; stats.bestCombo = Math.max(stats.bestCombo, ev.combo); stats.maxLines = Math.max(stats.maxLines, ev.lines);
   if (ev.allClear) stats.allClears++;
   store.set("stats", stats);
@@ -743,10 +799,10 @@ function overSeq() {
         else commitOver(curIdx);
       }
     } else {
-      $("resTitle").textContent = "You Can Do It!";
+      $("resTitle").textContent = "差一點點！";
       $("resStars").textContent = "💪";
       $("resInfo").textContent = (game.S.mode === "daily" ? "今天的挑戰" : "第 " + game.S.level + " 關") + "，再試一次！";
-      $("bNext").style.display = "none";
+      $("bNext").style.display = "none"; $("bRetry").style.display = ""; $("bResLevels").textContent = game.S.mode === "daily" ? "回主選單" : "關卡列表";
       show("sResult");
     }
   }, 1200);
@@ -766,10 +822,11 @@ function winSeq() {
     if (id !== runId) return;
     const isDaily = game.S.mode === "daily";
     if (!isDaily) { adv.wins = (adv.wins || 0) + 1; store.set("adv", adv); }
-    $("resTitle").textContent = isDaily ? "今日挑戰完成！" : "Well Done!";
+    $("resTitle").textContent = isDaily ? "今日挑戰完成！" : "過關！";
     $("resStars").textContent = isDaily ? "🔥 " + dailyStreak() : "👑 連勝 ×" + adv.wins;
-    $("resInfo").textContent = (isDaily ? "連續 " + dailyStreak() + " 天・明天再來" : "第 " + n + " 關") + "・放了 " + game.S.moves + " 塊・" + game.S.score.toLocaleString() + " 分";
+    $("resInfo").textContent = (isDaily ? "連續 " + dailyStreak() + " 天，明天再來！\n" : "第 " + n + " 關・") + "放了 " + game.S.moves + " 塊・" + game.S.score.toLocaleString() + " 分";
     $("bNext").style.display = !isDaily && n < C.LEVEL_COUNT ? "" : "none";
+    $("bRetry").style.display = isDaily ? "none" : ""; $("bResLevels").textContent = isDaily ? "回主選單" : "關卡列表";
     show("sResult");
   }, 1300);
 }
@@ -1024,9 +1081,10 @@ function drawTitleCard() {
 function drawParts() {
   if (parts.length > 300) parts.splice(0, parts.length - 300);
   parts = parts.filter(p => {
+    if (now < p.t0) return true;
     const t = (now - p.t0) / p.life; if (t >= 1) return false;
     p.vy += 0.25 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += 0.15 * dt;
-    if (p.spark) { if (now < p.t0) return true; ctx.save(); ctx.globalAlpha = (1 - t) * 0.95; ctx.fillStyle = "#fff"; star4(p.x, p.y, p.s * (1 - t * 0.5)); ctx.restore(); p.vy -= 0.25 * dt; return true; }
+    if (p.spark) { ctx.save(); ctx.globalAlpha = (1 - t) * 0.95; ctx.fillStyle = "#fff"; star4(p.x, p.y, p.s * (1 - t * 0.5)); ctx.restore(); p.vy -= 0.25 * dt; return true; }
     ctx.save(); ctx.globalAlpha = 1 - t; ctx.fillStyle = p.col; ctx.translate(p.x, p.y); ctx.rotate(p.rot);
     ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s); ctx.restore();
     return true;
@@ -1047,9 +1105,23 @@ function trayInfo() {
   const S = game.S, key = runId + "|" + S.moves + "|" + S.tray.map(p => p ? p.id : "-").join();
   if (trayMemo.key !== key) {
     const rows = C.gridRows(S.grid), sh = S.tray.map(p => p && C.SHAPE_BY_ID[p.id]);
-    trayMemo = { key, fits: sh.map(s => !!s && C.fitsAnywhere(rows, s)), lines: sh.map(s => s ? C.bestLines(rows, s) : 0) };
+    trayMemo = { key, fits: sh.map(s => !!s && C.fitsAnywhere(rows, s)), lines: sh.map(s => s ? C.bestLines(rows, s) : 0), fill: C.filledCount(rows) / (C.N * C.N) };
   }
   return trayMemo;
+}
+// 盤面 72% 以上滿，或手上還有兩塊以上卻只剩一塊放得下 → 快輸了
+let tightOn = false, tenseAt = -1e9;
+function tightState() {
+  if (!game || overT >= 0 || locked || tut) return false;
+  const info = trayInfo(), n = game.S.tray.filter(Boolean).length;
+  return info.fill >= 0.72 || (n >= 2 && info.fits.filter(Boolean).length <= 1);
+}
+function drawTight() {
+  const on = tightState();
+  if (on && !tightOn && now - tenseAt > 8000) { tenseAt = now; sfx.tense(); }   // 盤面一直很擠時不要每輪補牌都響
+  tightOn = on; if (!on) return;
+  ctx.save(); ctx.globalAlpha = 0.5 + 0.3 * Math.sin(now / 260); ctx.lineWidth = Math.max(3, L.pad * 0.55); ctx.strokeStyle = "#ff5468";
+  rrect(ctx, L.bx + 1, L.by + 1, L.B - 2, L.B - 2, L.pad * 1.6); ctx.stroke(); ctx.restore();
 }
 function comboDanger() { const S = game.S; return S.combo >= 1 && overT < 0 && !locked && C.SCORE.comboGrace - S.sinceClear === 1; }
 function drawTray() {
@@ -1135,8 +1207,13 @@ function textImage(o) {
   }
   return { cvs, w: cw, h: ch };
 }
+const textCache = new Map();
 function fancyText(o, t) {
-  if (!o.img) o.img = textImage(o);
+  if (!o.img) {
+    const key = o.kind === "praise" || o.kind === "combo" ? o.kind + "|" + o.str + "|" + Math.round(o.size) : "";
+    o.img = key && textCache.get(key) || textImage(o);
+    if (key && document.fonts && document.fonts.status === "loaded") { if (textCache.size > 40) textCache.clear(); textCache.set(key, o.img); }
+  }
   const sc = t < 0.16 ? lerp(0.3, 1.18, ease(t / 0.16)) : t < 0.28 ? lerp(1.18, 1, (t - 0.16) / 0.12) : 1 + (t - 0.28) * 0.06;
   const w = o.img.w * sc, h = o.img.h * sc, y = o.y - (o.kind === "gain" ? t * L.cell * 0.5 : 0);
   ctx.globalAlpha = t > 0.75 ? 1 - (t - 0.75) / 0.25 : 1;
@@ -1182,9 +1259,10 @@ function drawHUD() {
   if (!scoreTw && dispScore !== S.score) dispScore = S.score;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   if (S.mode === "classic") {
-    ctx.textAlign = "left"; ctx.font = font(20); ctx.fillStyle = "#ffd54a";
+    const ks = !L.side && W >= 700 ? 1.3 : 1, ty0 = top + (L.small ? 26 : 36);   // 平板字放大；矮手機整列往上，離大分數遠一點
+    ctx.textAlign = "left"; ctx.font = font((L.small ? 17 : 20) * ks); ctx.fillStyle = "#ffd54a";
     const crown = "👑 " + Math.max(best, S.score).toLocaleString();
-    ctx.fillText(crown, 16, top + 36);
+    ctx.fillText(crown, 16, ty0);
     const crownW = ctx.measureText(crown).width;
     ctx.textAlign = "center";
     const hx = L.hx;   // 分數區的中心：直放＝畫面中間，橫放＝左欄中間
@@ -1192,7 +1270,6 @@ function drawHUD() {
     ctx.font = font(sz);
     const stw = ctx.measureText(Math.round(dispScore).toLocaleString()).width;
     if (stw > L.colW - 20) sz *= (L.colW - 20) / stw;   // 分數位數多時縮字，不要壓到棋盤
-    ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = sz * 0.12; ctx.strokeStyle = "#1d2a66";
     const y = top + (L.hud - top) * 0.62;
     drawComboGem(hx, y);
     ctx.font = font(sz); ctx.lineJoin = "round"; ctx.lineWidth = sz * 0.12; ctx.strokeStyle = "#1d2a66";
@@ -1201,24 +1278,25 @@ function drawHUD() {
     const gt = overT < 0 ? goalText() : "";
     if (gt) {
       const x0 = 16 + crownW + 12, x1 = L.gear.x - L.gear.r - 8;
-      ctx.font = font(14, 800); ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(29,42,102,.75)";
+      ctx.font = font(14 * ks, 800); ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(29,42,102,.75)";
       ctx.textAlign = L.side ? "left" : "right";
-      const gx = L.side ? 16 : x1, gy = top + (L.side ? 62 : H < 720 ? 28 : 36), mw = L.side ? L.colW - 28 : Math.max(60, x1 - x0);
-      const gw = ctx.measureText(gt).width; if (gw > mw) ctx.font = font(14 * mw / gw, 800);
+      const gx = L.side ? 16 : x1, gy = L.side ? top + 62 : ty0, mw = L.side ? L.colW - 28 : Math.max(60, x1 - x0);
+      const gw = ctx.measureText(gt).width; if (gw > mw) ctx.font = font(14 * ks * mw / gw, 800);
       ctx.strokeText(gt, gx, gy); ctx.fillText(gt, gx, gy); ctx.textAlign = "center";
     }
   } else {
     const hx = L.hx;
-    ctx.font = font(20); ctx.fillStyle = "#dfe6ff"; ctx.fillText(S.mode === "daily" ? "📅 每日挑戰 " + Math.floor(S.level / 100 % 100) + "/" + S.level % 100 : "第 " + S.level + " 關", hx, top + 36);
+    ctx.font = font(20); ctx.fillStyle = "#dfe6ff"; ctx.fillText(S.mode === "daily" ? "📅 每日挑戰 " + Math.floor(S.level / 100 % 100) + "/" + S.level % 100 : "第 " + S.level + " 關", hx, top + (L.small ? 26 : 36));
     L.goalPos = {};
     const gs = S.goals, chipW = Math.min(110, (L.colW - (L.side ? 8 : 40)) / Math.max(1, gs.length)), y = top + (L.hud - top) * 0.66;
     gs.forEach((g, j) => {
       const x = hx + (L.side ? 8 : 0) + (j - (gs.length - 1) / 2) * chipW;   // 圖示底框偏左畫，窄欄時往右補一點才不會貼邊
       if (g.t === "score") {
-        const bw = Math.min(L.side ? L.colW - 24 : W * 0.6, 280), bh = 18, f = Math.min(1, dispScore / g.need);
+        const bw = Math.min(L.side ? L.colW - 24 : W * 0.66, 300), bh = 28, f = Math.min(1, dispScore / g.need);
         ctx.fillStyle = "rgba(0,0,0,.25)"; rrect(ctx, hx - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fill();
         ctx.fillStyle = f >= 1 ? "#6fdc4f" : "#ffd54a"; if (f > 0) { rrect(ctx, hx - bw / 2, y - bh / 2, Math.max(bh, bw * f), bh, bh / 2); ctx.fill(); }
-        ctx.font = font(16); ctx.fillStyle = "#fff"; ctx.fillText(Math.round(dispScore).toLocaleString() + " / " + g.need.toLocaleString(), hx, y + 26);
+        const gtx = "🎯 " + Math.round(dispScore).toLocaleString() + " / " + g.need.toLocaleString();
+        ctx.font = font(16); ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(29,42,102,.9)"; ctx.strokeText(gtx, hx, y + 1); ctx.fillStyle = "#fff"; ctx.fillText(gtx, hx, y + 1);
         return;
       }
       const bump = chipBump[g.gem] ? Math.max(0, 1 - (now - chipBump[g.gem]) / 250) : 0;
@@ -1242,14 +1320,14 @@ function drawComboBadge() {
   const S = game.S, lost = (now - comboLostT) / 1000, on = S.combo >= 1 && overT < 0;
   if (!on && !(lost >= 0 && lost < 1 && overT < 0)) return;
   const left = C.SCORE.comboGrace - S.sinceClear, Cs = C.comboShown(S.combo), danger = on && comboDanger();
-  const h0 = L.hud - L.sa, under = S.mode === "classic" ? L.sa + h0 * 0.62 + Math.min(64, h0 * 0.42) * 0.42 : L.sa + h0 * 0.66 + (S.goals[0] && S.goals[0].t === "score" ? 34 : 26);
+  const h0 = L.hud - L.sa, under = S.mode === "classic" ? L.sa + h0 * 0.62 + Math.min(64, h0 * 0.42) * 0.42 : L.sa + h0 * 0.66 + (S.goals[0] && S.goals[0].t === "score" ? 16 : 26);
   const two = L.side && on, rowH = L.side ? 32 : Math.max(15, Math.min(34, L.by - under - 6)), h = two ? 62 : rowH, fs = rowH * 0.56;
   const y = L.side ? L.sa + h0 * 0.66 + 44 + h / 2 : Math.min(L.by - h / 2 - 2, Math.max((under + L.by) / 2, under + h / 2));
   const txt = !on ? "連擊斷了，再來！" : danger ? (trayInfo().lines.some(n => n > 0) ? "發亮的能救連擊！" : "連擊快斷了！") : Cs ? "Combo " + Cs : "再消就 Combo";
   const mul = on ? "下次 ×" + C.comboMult(S.combo) : "";
   const col = !on ? "#b9c2e6" : danger ? "#ffffff" : Cs >= 10 ? "#ff9a6a" : Cs >= 5 ? "#ffd54a" : "#8ff3ff";
   ctx.save(); ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.font = font(fs);
-const ic = on ? rowH * 0.72 : 0, w1 = ctx.measureText(txt).width, dots = fs * 0.85 * 3, w2 = mul ? ctx.measureText(mul).width : 0;
+  const ic = on ? rowH * 0.72 : 0, w1 = ctx.measureText(txt).width, dots = fs * 0.85 * 3, w2 = mul ? ctx.measureText(mul).width : 0;
   const w = rowH + (two ? Math.max(ic + w1, dots + fs * 0.5 + w2) : ic + w1 + (on ? dots + fs * 0.6 + w2 : 0));
   const pop = 1 + 0.22 * Math.max(0, 1 - (now - badgeT) / 260) + (danger ? 0.03 * Math.sin(now / 110) : 0);
   const sc = Math.min(pop, (L.colW - 12) / w);
@@ -1317,7 +1395,7 @@ function drawNoSpace() {
   ctx.save(); ctx.globalAlpha = t;
   ctx.fillStyle = "rgba(10,14,40,.78)"; if (L.side) ctx.fillRect(L.bx, y - h / 2, L.B, h); else ctx.fillRect(0, y - h / 2, W, h);   // 橫放只蓋棋盤寬，不蓋到左右欄
   ctx.font = font(L.cell * 0.5); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
-  ctx.fillText("No Space Left", W / 2 + (1 - ease(t)) * -W * 0.3, y + 1);
+  ctx.fillText("沒有空間了", W / 2 + (1 - ease(t)) * -W * 0.3, y + 1);
   ctx.restore();
 }
 function render() {
@@ -1329,13 +1407,13 @@ function render() {
   if (game && !current) {
     const sh = trauma * trauma * L.cell * 0.35; trauma = Math.max(0, trauma - 0.03 * dt);
     ctx.save(); if (sh > 0.3) ctx.translate((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh);
-    drawComboGlow(); drawBoard(); drawCells(); drawSheen(); drawGhost(); drawBursts(); drawBeams(); drawRings(); drawPattern(); drawStickers();
+    drawComboGlow(); drawBoard(); drawCells(); drawTight(); drawSheen(); drawGhost(); drawBursts(); drawBeams(); drawRings(); drawPattern(); drawStickers();
     ctx.restore();
-    drawTray(); drawParts(); drawHUD(); drawComboBadge(); drawDrag(); drawFlyGems(); drawTexts(); drawTitleCard(); drawNoSpace();
+    drawTray(); drawParts(); drawHUD(); drawComboBadge(); drawDrag(); drawFlyGems(); drawTut(); drawTexts(); drawTitleCard(); drawNoSpace();
     const ft = (now - flashT) / 220;
     if (ft < 1) { ctx.fillStyle = `rgba(255,255,255,${0.22 * (1 - ft)})`; ctx.fillRect(0, 0, W, H); }
   } else if (game && current) {
-    drawBoard(); drawCells(); drawTray(); drawHUD(); drawParts(); drawNoSpace();   // 暫停／結束畫面後面也看得到盤面
+    drawBoard(); drawCells(); drawTray(); if (current === "sPause") drawHUD(); drawParts();   // 暫停／結束畫面後面也看得到盤面（結束畫面不畫分數，免得從後面透出來）
   }
 }
 
@@ -1366,15 +1444,17 @@ function renderRankWho() {
 }
 function loadRank() {
   const p = P();
-  $("rankSub").textContent = "經典模式・所有玩家的前五名（每人只算最高分）";
+  $("rankSub").textContent = "經典模式前五名（每人算最高分）";
   renderOnline($("rankList"), onlineTop, "讀取中…");
   $("rankMe").textContent = onlineMe ? meText(onlineMe) : "";
-  flushPending().then(() => Promise.all([netBoard(), netMe()])).then(([top, me]) => {
+  const paint = ([top, me]) => {
     if (current !== "sRank" || p !== P()) return;
     if (top) renderOnline($("rankList"), top);
     else { renderOnline($("rankList"), onlineTop, "連不上網路，等等再看看"); if (onlineTop) $("rankSub").textContent = "（離線，顯示上次的排行）"; }
     $("rankMe").textContent = top ? meText(me) : $("rankMe").textContent;
-  });
+  };
+  Promise.all([netBoard(), netMe()]).then(paint);
+  flushPending().then(sent => { if (sent.some(Boolean)) Promise.all([netBoard(), netMe()]).then(paint); });
 }
 // 傳給朋友：手機用系統分享（LINE 等），電腦複製網址
 $("bShare").onclick = async () => {
@@ -1393,6 +1473,7 @@ function refreshMenu() {
   $("bRank").textContent = onlineMe && onlineMe.best > 0 ? `🏆 排行榜・第 ${onlineMe.rank} 名` : "🏆 排行榜";
   const today = C.dateKey(), st = dailyStreak(), doneToday = daily.done.includes(today);
   $("bDaily").textContent = "📅 每日挑戰" + (doneToday ? " ✓" : "");
+  $("bDaily").classList.toggle("todo", !doneToday);   // 今天還沒玩：按鈕右上角紅點
   $("dailySub").textContent = (st ? "🔥 連續 " + st + " 天" : "每天一題，連續玩會累積🔥") + (doneToday ? "・今天完成了" : "");
 }
 function maxUnlocked() { return Math.min(C.LEVEL_COUNT, (adv.done.length ? Math.max(...adv.done) : 0) + 1); }
@@ -1443,7 +1524,7 @@ document.querySelectorAll(".tg").forEach(b => {
 });
 
 // 測試用：headless 測試直接操作（tools/bb-test/）
-window.__bb = { get game() { return game; }, C, L, doPlace, trayInfo, goalText, get danger() { return comboDanger(); }, get banners() { return texts.filter(o => o.kind === "mile").map(o => o.str); },
+window.__bb = { get game() { return game; }, C, L, doPlace, trayInfo, goalText, get danger() { return comboDanger(); }, get tight() { return tightState(); }, get tut() { return tut; }, get banners() { return texts.filter(o => o.kind === "mile").map(o => o.str); },
   startClassic, startLevel, show, get current() { return current; }, get players() { return players; }, get curIdx() { return curIdx; },
   get mus() { return { cur: MUS.cur, want: MUS.want, playing: !!MUS.src, ctx: AU.ctx ? AU.ctx.state : null }; } };
 

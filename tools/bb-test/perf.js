@@ -11,7 +11,7 @@ const URL = process.env.BB_URL || "http://127.0.0.1:8765/blocks.html";
   const browser = await chromium.launch({ headless: true, executablePath: exe, args: ["--mute-audio"] });
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.5, hasTouch: true });
-    await ctx.addInitScript(() => { try { localStorage.setItem("bb_dev", JSON.stringify("00000000-0000-4000-8000-0000000000aa")); } catch (e) {} });
+    await ctx.addInitScript(() => { try { localStorage.setItem("bb_dev", JSON.stringify("00000000-0000-4000-8000-0000000000aa")); localStorage.setItem("bb_tut", "1"); } catch (e) {} });
     const p = await ctx.newPage();
     await p.goto(URL); await p.waitForTimeout(800);
     await p.click("#bClassic"); await p.waitForTimeout(1200);

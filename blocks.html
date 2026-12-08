@@ -9,7 +9,8 @@
   <meta name="theme-color" content="#3b5bb5">
   <link rel="icon" href="data:,">
   <title>方塊爆破</title>
-  <link rel="modulepreload" href="js/blocks-core.js?v=9">
+  <link rel="modulepreload" href="js/blocks-core.js?v=10">
+  <link rel="modulepreload" href="js/blocks.js?v=10">
   <!-- 數字／英文用圓體 Nunito（手機沒有 Arial Rounded；中文會自動退回系統字） -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,7 +34,7 @@
     .screen.on { display: flex; }
     .screen > :first-child { margin-top: auto; }
     .screen > :last-child { margin-bottom: auto; }
-    .dim { background: rgba(18, 26, 66, .78); backdrop-filter: blur(3px); }
+    .dim { background: rgba(18, 26, 66, .9); }   /* 不用模糊濾鏡：後面畫布還在動，低階手機每幀重算會發燙 */
     .solid { background: transparent; }
     /* 標誌：每個字是一顆立體方塊 */
     .logo { display: flex; gap: clamp(6px, 2vw, 10px); margin: 0 0 10px; }
@@ -64,8 +65,12 @@
     .btn.small { min-width: 0; font-size: 18px; padding: 11px 18px; }
     .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
     .stick { position: sticky; bottom: calc(-24px - env(safe-area-inset-bottom)); z-index: 2; display: flex; gap: 12px; align-items: center; justify-content: center;
-      width: calc(100% + 32px); flex: none; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); background: linear-gradient(rgba(22,31,78,0), rgba(22,31,78,.96) 24%); }
+      width: calc(100% + 32px); flex: none; padding: 14px 16px calc(18px + env(safe-area-inset-bottom)); background: linear-gradient(rgba(22,31,78,0), rgb(22,31,78) 26%); }
     .stick .btn.green { min-width: min(200px, 52vw); }
+    @media (max-height: 700px) { #overRank li:nth-child(n+4):not(.me) { display: none; } }   /* 矮螢幕：結束畫面只列前三名，不要被底部按鈕壓住 */
+    .btn.todo { position: relative; }
+    .btn.todo::after { content: ""; position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; background: #ff4d5e; box-shadow: 0 0 0 3px #fff; animation: dot 1.2s ease-in-out infinite; }
+    @keyframes dot { 50% { transform: scale(1.25); } }
     @media (orientation: landscape) and (max-height: 480px) {
       #sOver.on { display: grid; grid-template-columns: auto minmax(0, 360px); justify-content: center; align-content: start; align-items: start; gap: 8px 24px; padding-top: 10px; }
       #sOver > * { margin: 0; }
@@ -97,7 +102,6 @@
     .tg .ic { font-size: 32px; line-height: 1; }
     .tg.off { background: linear-gradient(#7c86ad, #59628a); }
     .tg.off .ic { filter: grayscale(1); opacity: .6; }
-    .toggle { display: flex; align-items: center; gap: 10px; font-size: 20px; }
     /* 排行榜 */
     .rank { list-style: none; margin: 0; padding: 0; width: min(100%, 360px); display: flex; flex-direction: column; gap: 8px; }
     .rank li { display: flex; align-items: center; gap: 10px; background: var(--panel); border-radius: 14px; padding: 10px 14px; font-size: 18px; }
@@ -124,8 +128,6 @@
     .namebox { display: flex; align-items: center; gap: 8px; font-size: 17px; color: var(--ink2); justify-content: center; }
     .namebox input { font: inherit; font-size: 18px; width: 9em; padding: 8px 12px; border-radius: 12px; border: 0; text-align: center;
       background: rgba(255,255,255,.92); color: #1d2a66; font-weight: 800; user-select: text; -webkit-user-select: text; }
-    .hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom));
-      color: rgba(255,255,255,.55); font-size: 13px; z-index: 5; pointer-events: none; }
   </style>
 </head>
 <body>
@@ -207,13 +209,13 @@
     <h2 id="resTitle">過關！</h2>
     <div class="card">
       <div class="big" id="resStars">★★★</div>
-      <div class="sub" id="resInfo" style="margin-top:8px"></div>
+      <div class="sub" id="resInfo" style="margin-top:8px;white-space:pre-line"></div>
     </div>
     <button class="btn green" id="bNext">下一關</button>
     <button class="btn orange" id="bRetry">再試一次</button>
     <button class="btn gray small" id="bResLevels">關卡列表</button>
   </div>
 
-  <script type="module" src="js/blocks.js?v=9"></script>
+  <script type="module" src="js/blocks.js?v=10"></script>
 </body>
 </html>

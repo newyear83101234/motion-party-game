@@ -18,7 +18,7 @@ const VPS = [["phone", 390, 844], ["small", 360, 640], ["se", 320, 568], ["land"
   try {
     for (const [vn, width, height] of VPS) {
       const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true });
-      await ctx.addInitScript(() => { try { if (!localStorage.getItem("bb_players")) { const id = "00000000-0000-4000-8000-0000000000aa"; localStorage.setItem("bb_players", JSON.stringify([{ id, n: "測試", b: 3000 }])); localStorage.setItem("bb_cur", JSON.stringify(id)); } } catch (e) {} });
+      await ctx.addInitScript(() => { try { if (!localStorage.getItem("bb_players")) { const id = "00000000-0000-4000-8000-0000000000aa"; localStorage.setItem("bb_players", JSON.stringify([{ id, n: "測試", b: 3000 }])); localStorage.setItem("bb_cur", JSON.stringify(id)); localStorage.setItem("bb_tut", "1"); } } catch (e) {} });
       await ctx.route("**/rest/v1/rpc/**", r => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(r.request().url().includes("bb_board") ? BOARD : [{ rank: 4, best: 3000, players: 5 }]) }));
       const p = await ctx.newPage(), errs = [];
       p.on("pageerror", e => errs.push(e.message)); p.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
@@ -61,6 +61,11 @@ const VPS = [["phone", 390, 844], ["small", 360, 640], ["se", 320, 568], ["land"
         check("換人後不會把自己當對手", !/小明/.test(now1 + later) && /名字有八個字喔/.test(later), `剛換「${now1}」→ 重抓後「${later}」`);
         BOARD[3].is_me = false;
       }
+      // 快沒位置：盤面很滿 → 紅框提醒
+      await p.evaluate(() => __bb.startClassic(true)); await p.waitForTimeout(500);
+      await p.evaluate(() => { const S = __bb.game.S; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) S.grid[r][c] = (r * 3 + c) % 4 ? { k: (r + c) % 7, gem: null } : null; S.tray = [{ id: "o1", k: 2, gems: null }, { id: "o2", k: 4, gems: null }, { id: "i3h", k: 6, gems: null }]; S.moves++; });
+      await p.waitForTimeout(400); await shot("9-tight");
+      check(vn + " 快沒位置有紅框", await p.evaluate(() => __bb.tight));
       // 冒險：提示條不能壓到目標
       await p.evaluate(() => __bb.startLevel(5, true)); await p.evaluate(() => { __bb.game.S.combo = 3; __bb.game.S.sinceClear = 1; }); await p.waitForTimeout(1700); await shot("7-adv-score");
       await p.evaluate(() => __bb.startLevel(21, true)); await p.evaluate(() => { __bb.game.S.combo = 12; }); await p.waitForTimeout(1700); await shot("8-adv-gem");
@@ -74,6 +79,27 @@ const VPS = [["phone", 390, 844], ["small", 360, 640], ["se", 320, 568], ["land"
         check(`${vn} 拖到${cn}`, await p.evaluate(([r, c]) => !!__bb.game.S.grid[r][c], [r, c]));
       }
       check(vn + " 沒有錯誤", !errs.length, errs.slice(0, 2).join("|"));
+      await ctx.close();
+    }
+    // 新手第一局：全新的裝置 → 寫死的簡單開局＋手指示範；照著拖就消除，接著講連擊
+    for (const [vn, width, height] of [["phone", 390, 844], ["land", 844, 390]]) {
+      const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, hasTouch: true });
+      await ctx.addInitScript(() => { try { if (!localStorage.getItem("bb_players")) { const id = "00000000-0000-4000-8000-0000000000ab"; localStorage.setItem("bb_players", JSON.stringify([{ id, n: "", b: 0 }])); localStorage.setItem("bb_cur", JSON.stringify(id)); } } catch (e) {} });
+      await ctx.route("**/rest/v1/rpc/**", r => r.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+      const p = await ctx.newPage(), errs = [];
+      p.on("pageerror", e => errs.push(e.message));
+      await p.goto(URL); await p.waitForTimeout(500); await p.click("#bClassic"); await p.waitForTimeout(1500);
+      await p.screenshot({ path: path.join(OUT, `${vn}-tut1.png`) });
+      const a = await p.evaluate(() => ({ tut: __bb.tut && __bb.tut.step, tray: __bb.game.S.tray.map(x => x.id).join(), can: __bb.game.canPlace(0, 7, 2) }));
+      check(vn + " 新手第一局有教學", a.tut === 1 && a.tray === "i3h,o2,l3a" && a.can, JSON.stringify(a));
+      const L = await p.evaluate(() => ({ ...__bb.L }));
+      const tx = L.gx + 3.5 * L.cell + (L.side ? L.cell * 2.4 : 0), ty = L.gy + 7.5 * L.cell + (L.side ? 0 : L.cell * 1.4);
+      await p.mouse.move(L.sx[0], L.sy[0]); await p.mouse.down(); await p.mouse.move(tx, ty, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(900);
+      await p.screenshot({ path: path.join(OUT, `${vn}-tut2.png`) });
+      const b = await p.evaluate(() => ({ tut: __bb.tut && __bb.tut.step, combo: __bb.game.S.combo, row7: __bb.game.S.grid[7].filter(Boolean).length, done: localStorage.getItem("bb_tut") }));
+      check(vn + " 照著拖就消除、接著講連擊", b.tut === 2 && b.row7 === 0 && b.done === "1", JSON.stringify(b));
+      await p.evaluate(() => __bb.startClassic(true)); await p.waitForTimeout(300);
+      check(vn + " 第二局沒有教學", await p.evaluate(() => !__bb.tut) && !errs.length, errs.join("|"));
       await ctx.close();
     }
   } finally { await browser.close(); }

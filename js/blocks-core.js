@@ -151,7 +151,8 @@ export function dealTray(rows, d, rng, opts = {}) {
   });
   const total = weights.reduce((a, b) => a + b, 0);
   const pick = () => { let x = rng() * total; for (let i = 0; i < SHAPES.length; i++) { x -= weights[i]; if (x <= 0) return SHAPES[i]; } return SHAPES[0]; };
-  const pHelp = opts.pHelp ?? Math.max(0.08, 0.5 - 0.4 * d);
+  // 盤面超過 55% 滿：幫忙塊機率至少 0.45（越擠越需要一塊剛好能消的）
+  const pHelp = Math.max(opts.pHelp ?? Math.max(0.08, 0.5 - 0.4 * d), fill > 0.55 ? 0.45 : 0);
   // 「公平檢查」：有 pFair 的機率保證三塊放得完（重抽 24 次），其餘時候純隨機 → 難度是慢慢變難，不會撞牆
   const pFair = opts.pFair ?? (1 - 0.8 * Math.min(1, d));
   const tries = opts.tries ?? (rng() < pFair ? 24 : 1);
@@ -173,6 +174,15 @@ export function dealTray(rows, d, rng, opts = {}) {
     if (rng() < pHelp) { const h = helper(); if (h) tri[Math.floor(rng() * 3)] = h; }
     last = tri;
     if (allPlaceable(rows, tri)) return tri;
+  }
+  // 保底：不准「一補牌就死」。三塊沒有一塊放得下時，把其中一塊換成放得下的（盤面真的塞到連單格都沒位置才沒得換）
+  if (!last.some(x => fitsAnywhere(rows, x))) {
+    const ok = SHAPES.filter(x => fitsAnywhere(rows, x));
+    if (ok.length) {
+      let x = rng() * ok.reduce((a, o) => a + o.w, 0), got = ok[0];
+      for (const o of ok) { x -= o.w; if (x <= 0) { got = o; break; } }
+      last[Math.floor(rng() * 3)] = got;
+    }
   }
   return last;
 }
