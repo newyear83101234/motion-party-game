@@ -1,7 +1,7 @@
 /* 數獨小森林：木頭積木玩具盒的感覺（奶油色紙底、厚厚會按下去的積木、巧克力色的字） */
 @font-face {
   font-family: "Huninn Sudoku";
-  src: url("../fonts/huninn-sudoku.woff2?v=2") format("woff2");
+  src: url("../fonts/huninn-sudoku.woff2?v=5") format("woff2");
   font-display: swap;
 }
 :root {
@@ -189,12 +189,14 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 @keyframes pop { from { transform: scale(0) rotate(-25deg); } }
 .emo { font-family: var(--emoji); }
 .num { font-weight: 400; }
-/* 盤面上的數字只用兩種顏色（題目＝深咖啡、自己填的＝藍），整盤才不會花；九種顏色留給下面的數字按鈕、首頁和教學對話 */
+/* 盤面上的數字只用兩種顏色（題目＝深咖啡、自己填的＝藍），整盤才不會花；其他地方的數字也都統一顏色 */
 .cell .num { color: var(--ink); }
 .cell:not(.given):not(.wrong) .num { color: #1f6fd0; }
 .cell .notes .num, .cell:not(.given):not(.wrong) .notes .num { color: #7a6a58; }
-.n1 { color: #e2533d; } .n2 { color: #e98a17; } .n3 { color: #c6a100; } .n4 { color: #3fae5a; } .n5 { color: #1fa7a0; }
-.n6 { color: #2f8fde; } .n7 { color: #6a6ae0; } .n8 { color: #b455c9; } .n9 { color: #e0508f; }
+/* 12-19 阿葉：數字不要每個不同顏色。全部統一：按鈕與一般數字深咖啡、波波說話時提到的數字用珊瑚色、首頁飄的數字淡木色 */
+.num { color: var(--ink); }
+.bubble .num { color: var(--coral-d); }
+.floaters .num { color: #c79a5b; }
 .notes { position: absolute; inset: 8%; display: grid; grid-template-columns: repeat(var(--nc), 1fr); align-content: center; justify-items: center;
   font-size: calc(31cqw / var(--n)); gap: 0; opacity: .9; }
 
@@ -226,7 +228,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .tool .fill { fill: var(--sun); stroke: var(--sun-d); stroke-width: 1.2; }
 .tool[aria-pressed="true"] { background: var(--sky); color: #fff; box-shadow: 0 4px 0 #3b93c9; }
 .tool[aria-pressed="true"] svg { stroke: #fff; }
-#game.tut-talk .pal, #game.tut-talk .tools, #game.tut .tools, #game.tut #gStars { visibility: hidden; }
+#game.tut-talk .pal, #game.tut-talk .tools, #game.tut .tools, #game.tut #gStars, #game.tut #gLives, #game.tut #gTime { visibility: hidden; }
 #game.tut-talk .pal, #game.tut-talk .tools { display: none; }
 
 @media (orientation: landscape) and (min-width: 700px) {
@@ -344,3 +346,36 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   .namebox { margin: 2px 0 8px; font-size: 15px; }
   .namebox input { min-height: 38px; }
 }
+
+/* 還可以錯幾次（三顆愛心） */
+.lives { display: inline-flex; gap: 2px; margin-left: 0; font-size: 20px; line-height: 1; vertical-align: middle; }
+.lives i { font-style: normal; color: #ff5a6e; font-family: "Segoe UI Symbol", "Apple Symbols", sans-serif; transition: color .25s, transform .25s; }
+.lives i.off { color: #e3d3b4; transform: scale(.85); }
+
+/* 計時、名字視窗、排行榜選關 */
+.time { flex: none; min-width: 3.2em; padding: 6px 10px; border-radius: 999px; background: #fff; box-shadow: 0 3px 0 #e3cfa6; font-size: 17px; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+#game.tut #gTime, #game.tut-talk #gTime { display: none; }
+.wholist { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 10px; }
+.wholist:empty { display: none; }
+.wholist .chip { min-height: 40px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#who .namebox input { width: 100%; max-width: 280px; font-size: 22px; min-height: 54px; }
+.card .whomsg { min-height: 1.4em; margin: 0 0 4px; color: var(--coral-d); font-size: 16px; }
+.rankpick { display: flex; gap: 10px; justify-content: center; margin: 6px 0 10px; }
+.rankpick select { min-height: 46px; padding: 0 12px; border: 2px solid #e3cfa6; border-radius: 14px; background: #fff; font: inherit; font-size: 17px; color: var(--ink); max-width: 48%; }
+.btn:disabled { opacity: .6; }
+@media (max-width: 400px) { .time { font-size: 15px; padding: 5px 8px; min-width: 2.9em; } .ttl { gap: 6px; } .meter { font-size: 18px; } .lives { font-size: 16px; } }
+@media (orientation: landscape) and (max-height: 480px) {
+  .wholist { margin: 0 0 6px; }
+  #who .namebox input { min-height: 42px; font-size: 18px; }
+  .card .whomsg { min-height: 1.2em; font-size: 14px; margin: 0; }
+  .rankpick { margin: 2px 0 6px; }
+  .rankpick select { min-height: 38px; font-size: 15px; }
+}
+
+/* 標題列：窄手機放不下時，先縮關卡名稱，愛心（還能錯幾次）和計時一定要看得到 */
+#gName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.meter, .lives { flex: none; }
+@media (max-width: 400px) { #gStars { display: none; } }
+/* 視窗比螢幕高時從上面開始排（可以往下捲），不要把上緣切掉；手機鍵盤彈出、畫面變矮時名字視窗縮小 */
+.modal { align-items: safe center; }
+@media (max-height: 620px) { #who .bear, #who .tip { display: none; } #who .card { margin-top: 0; } }
