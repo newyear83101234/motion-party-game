@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#fff1cf">
+  <link rel="icon" href="data:,">
+  <title>數獨小森林</title>
+  <link rel="preload" as="font" type="font/woff2" href="fonts/huninn-sudoku.woff2" crossorigin>
+  <link rel="modulepreload" href="js/sudoku-core.js?v=1">
+  <link rel="modulepreload" href="js/sudoku.js?v=1">
+  <link rel="stylesheet" href="css/sudoku.css?v=1">
+</head>
+<body>
+  <div class="sky" aria-hidden="true">
+    <i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i>
+    <svg class="hills" viewBox="0 0 1200 260" preserveAspectRatio="none">
+      <path d="M0 150 C180 60 330 70 520 140 C700 205 860 90 1040 110 C1110 118 1160 135 1200 150 L1200 260 L0 260 Z" fill="#bfe6b8"/>
+      <path d="M0 200 C150 140 300 150 470 195 C660 245 820 150 1000 175 C1090 188 1150 200 1200 210 L1200 260 L0 260 Z" fill="#8fd3a0"/>
+    </svg>
+  </div>
+
+  <!-- 首頁 -->
+  <section id="home" class="screen on">
+    <div class="floaters" id="floaters" aria-hidden="true"></div>
+    <h1 class="logo" aria-label="數獨小森林">
+      <span class="lt l1">數</span><span class="lt l2">獨</span>
+      <small>小森林</small>
+    </h1>
+    <div class="hero">
+      <div class="bear big" data-mood="happy"></div>
+      <p class="hello">嗨！我是小熊波波，<br>一起來幫小動物找座位吧！</p>
+    </div>
+    <div class="menu">
+      <button id="playBtn" class="btn primary">開始玩</button>
+      <button id="howBtn" class="btn mint">怎麼玩</button>
+      <button id="themeBtn" class="btn sun">換圖案</button>
+    </div>
+    <div class="toggles">
+      <button id="sndBtn" class="chip" aria-pressed="true">音效</button>
+      <button id="spkBtn" class="chip" aria-pressed="true">波波念給我聽</button>
+    </div>
+  </section>
+
+  <!-- 選關 -->
+  <section id="map" class="screen">
+    <header class="bar">
+      <button class="ic" id="mapBack" aria-label="回首頁"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg></button>
+      <div class="ttl">選一關來玩</div>
+      <div class="total"><span class="st">★</span><b id="totalStars">0</b></div>
+    </header>
+    <button id="resumeBtn" class="resume" hidden></button>
+    <div id="worlds" class="worlds"></div>
+  </section>
+
+  <!-- 遊戲 -->
+  <section id="game" class="screen">
+    <header class="bar">
+      <button class="ic" id="gBack" aria-label="回選關"><svg viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg></button>
+      <div class="ttl"><span id="gName"></span><span id="gStars" class="meter" aria-label="目前星星"></span></div>
+      <button id="gSkip" class="pill" hidden>跳過教學</button>
+      <button class="ic" id="gSpk" aria-label="波波念給我聽" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M5 6h14v9H11l-4 3.5V15H5z" /></svg></button>
+      <button class="ic" id="gSnd" aria-label="音效" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10z" /><path class="wave" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /></svg></button>
+    </header>
+    <div class="stage"><div id="board" class="board"></div></div>
+    <aside class="side">
+      <div class="coach">
+        <div class="bear" id="coachBear" data-mood="idle"></div>
+        <div class="bubble"><div id="bubble"></div><button id="coachBtn" class="btn small primary" hidden>下一步</button></div>
+      </div>
+      <div id="pal" class="pal"></div>
+      <div class="tools" id="tools">
+        <button id="hintBtn" class="tool"><svg viewBox="0 0 24 24"><path d="M5 19 15 9" /><path class="fill" d="m17 3 1 2.6 2.6 1L18 7.6 17 10.2 16 7.6l-2.6-1 2.6-1z" /><path class="fill" d="m8 4 .6 1.4L10 6l-1.4.6L8 8l-.6-1.4L6 6l1.4-.6z" /></svg><span>魔法棒提示</span></button>
+        <button id="noteBtn" class="tool" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m5 19 1-4L16 5l3 3L9 18z" /></svg><span>小筆記</span></button>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 第一次玩：要不要看教學 -->
+  <div id="ask" class="modal" hidden>
+    <div class="card">
+      <div class="bear mid" data-mood="idle"></div>
+      <h2>第一次玩嗎？</h2>
+      <p>波波可以先教你怎麼玩，<br>大約一分鐘就學會囉！</p>
+      <div class="row">
+        <button id="askYes" class="btn primary">看教學</button>
+        <button id="askNo" class="btn ghost">不用，直接玩</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 換圖案 -->
+  <div id="themes" class="modal" hidden>
+    <div class="card wide">
+      <h2>換圖案</h2>
+      <p class="sub">收集星星可以打開新的圖案！現在有 <b id="themeStars">0</b> 顆 <span class="st">★</span></p>
+      <div id="themeList" class="themelist"></div>
+      <button id="themeClose" class="btn primary">好了</button>
+    </div>
+  </div>
+
+  <!-- 過關 -->
+  <div id="win" class="modal" hidden>
+    <div class="card">
+      <div class="bear mid" data-mood="happy"></div>
+      <div class="bigstars" id="winStars"></div>
+      <h2 id="winTitle"></h2>
+      <p id="winMsg"></p>
+      <div class="row">
+        <button id="winNext" class="btn primary">下一關</button>
+        <button id="winAgain" class="btn mint">再玩一次</button>
+        <button id="winMap" class="btn ghost">回選關</button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <script type="module" src="js/sudoku.js?v=1"></script>
+</body>
+</html>
