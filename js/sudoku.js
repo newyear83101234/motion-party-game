@@ -1,40 +1,32 @@
 // 數獨小森林：畫面與玩法（出題邏輯在 sudoku-core.js）
-import { CFG, rng, makePuzzle, nextMove, unitCells, peersOf, conflictOf, boxOf } from "./sudoku-core.js?v=1";
+import { CFG, rng, makePuzzle, nextMove, unitCells, peersOf, conflictOf, boxOf } from "./sudoku-core.js?v=2";
 
 const $ = (id) => document.getElementById(id);
-const KEY = "sudokuKids.v1";
+const KEY = "sudokuKids.v2";
+const N = 9;
 
-// ───── 圖案主題（need＝要幾顆星星才打開） ─────
-const THEMES = {
-  animal: { name: "小動物", need: 0, items: [["🐶", "小狗"], ["🐱", "小貓"], ["🐰", "兔子"], ["🐻", "小熊"], ["🐼", "熊貓"], ["🐸", "青蛙"], ["🦊", "狐狸"], ["🐷", "小豬"], ["🐵", "猴子"]] },
-  number: { name: "數字", need: 0, items: [["1", "一"], ["2", "二"], ["3", "三"], ["4", "四"], ["5", "五"], ["6", "六"], ["7", "七"], ["8", "八"], ["9", "九"]] },
-  fruit: { name: "水果", need: 8, items: [["🍎", "蘋果"], ["🍌", "香蕉"], ["🍇", "葡萄"], ["🍓", "草莓"], ["🍊", "橘子"], ["🍉", "西瓜"], ["🍑", "桃子"], ["🍍", "鳳梨"], ["🥝", "奇異果"]] },
-  sea: { name: "海底世界", need: 18, items: [["🐙", "章魚"], ["🐠", "小魚"], ["🐳", "鯨魚"], ["🦀", "螃蟹"], ["🐢", "烏龜"], ["🐬", "海豚"], ["🦈", "鯊魚"], ["🐚", "貝殼"], ["🦑", "烏賊"]] },
-  car: { name: "交通工具", need: 30, items: [["🚗", "汽車"], ["🚌", "公車"], ["🚓", "警車"], ["🚒", "消防車"], ["🚜", "拖拉機"], ["🚲", "腳踏車"], ["🚀", "火箭"], ["🚁", "直升機"], ["⛵", "帆船"]] },
-};
+// 三個地方都是正統 9×9 數獨（數字 1～9），差別只在空格多少
 const WORLDS = [
-  { size: 4, name: "小花園", icon: "🌷", age: "5 歲起", desc: "4 種圖案，剛開始玩從這裡", blanks: [4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10] },
-  { size: 6, name: "大森林", icon: "🌳", age: "7 歲起", desc: "6 種圖案，要多想一下", blanks: [10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22] },
-  { size: 9, name: "星星山", icon: "⛰️", age: "9 歲起", desc: "9 種圖案，數獨小高手", blanks: [26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48] },
+  { id: "a", name: "小花園", icon: "🌷", age: "新手", desc: "空格比較少，第一次玩從這裡", blanks: [12, 14, 16, 18, 19, 20, 21, 22, 23, 24, 25, 26] },
+  { id: "b", name: "大森林", icon: "🌳", age: "進階", desc: "空格變多了，要多想一下", blanks: [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38] },
+  { id: "c", name: "星星山", icon: "⛰️", age: "高手", desc: "空格很多，數獨小高手來挑戰", blanks: [39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50] },
 ];
+const worldOf = (id) => WORLDS.find((x) => x.id === id);
 const UNIT_NAME = { row: "橫排", col: "直行", box: "框框" };
 
 // ───── 存檔 ─────
-const DEF = { stars: {}, theme: "animal", sound: true, speech: true, seenTut: false, cur: null };
+const DEF = { stars: {}, sound: true, speech: true, seenTut: false, cur: null };
 function loadSave() {
   try {
     const o = JSON.parse(localStorage.getItem(KEY) || "{}");
     const s = Object.assign({}, DEF, o && typeof o === "object" ? o : {});
     if (!s.stars || typeof s.stars !== "object") s.stars = {};
-    if (!THEMES[s.theme]) s.theme = "animal";
     return s;
   } catch (e) { return Object.assign({}, DEF, { stars: {} }); }
 }
 const save = loadSave();
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* 無痕模式存不了就算了 */ } }
 function totalStars() { let t = 0; for (const k in save.stars) t += save.stars[k] | 0; return t; }
-function themeOpen(id) { return totalStars() >= THEMES[id].need; }
-if (!themeOpen(save.theme)) save.theme = "animal";
 
 // ───── 小熊波波 ─────
 const BEAR = '<svg viewBox="0 0 120 108" aria-hidden="true">' +
@@ -100,16 +92,11 @@ function speak(text) {
   } catch (e) { /* 語音壞掉不影響玩 */ }
 }
 
-// ───── 圖案 ─────
-let themeId = save.theme;   // 教學時固定用小動物
-function sym(v) {
-  const it = THEMES[themeId].items[v - 1];
-  return themeId === "number" ? '<span class="num n' + v + '">' + it[0] + "</span>" : '<span class="emo">' + it[0] + "</span>";
-}
-function symName(v) { return THEMES[themeId].items[v - 1][1]; }
-function thingWord() { return themeId === "animal" ? "小動物" : themeId === "number" ? "數字" : "圖案"; }
+// ───── 數字（每個數字一種顏色） ─────
+function sym(v) { v = v | 0; return '<span class="num n' + v + '">' + v + "</span>"; }
+function symName(v) { return String(v | 0); }
 
-// 波波說話：tpl 裡的 {0}{1} 換成圖案（畫面放圖、語音念名字）
+// 波波說話：tpl 裡的 {0}{1} 換成彩色數字
 function say(tpl, mood, vals) {
   const vs = vals || [];
   $("bubble").innerHTML = tpl.replace(/\{(\d)\}/g, (m, k) => sym(vs[k]));
@@ -130,11 +117,10 @@ function modal(id, on) { $(id).hidden = !on; }
 function initHome() {
   const box = $("floaters");
   const spots = [[6, 10], [84, 8], [3, 46], [88, 40], [10, 78], [80, 74], [30, 90], [66, 92]];
-  const pool = THEMES.animal.items.concat(THEMES.fruit.items);
   box.innerHTML = spots.map((p, i) => {
     const s = 44 + ((i * 17) % 30);
     return '<span style="left:' + p[0] + "%;top:" + p[1] + "%;--s:" + s + "px;--r:" + (((i * 37) % 30) - 15) + "deg;--t:" + (4 + (i % 4)) +
-      "s;--dx:" + (((i * 13) % 16) - 8) + "px;--dy:" + (10 + ((i * 7) % 10)) + 'px">' + pool[(i * 5) % pool.length][0] + "</span>";
+      "s;--dx:" + (((i * 13) % 16) - 8) + "px;--dy:" + (10 + ((i * 7) % 10)) + 'px">' + sym(((i * 5) % 9) + 1) + "</span>";
   }).join("");
   syncToggles();
 }
@@ -148,48 +134,29 @@ function toggleSpeech() {
   if (save.speech) speak("好，我念給你聽！"); else if (window.speechSynthesis) window.speechSynthesis.cancel();
 }
 
-// ───── 換圖案 ─────
-function openThemes() {
-  const tot = totalStars();
-  $("themeStars").textContent = tot;
-  $("themeList").innerHTML = Object.keys(THEMES).map((id) => {
-    const t = THEMES[id], open = tot >= t.need;
-    const pv = t.items.slice(0, 4).map((x) => x[0]).join("");
-    return '<button class="th' + (open ? "" : " lock") + (id === save.theme ? " on" : "") + '" data-id="' + id + '"' + (open ? "" : " disabled") + ">" +
-      '<span class="pv ' + (id === "number" ? "" : "emo") + '">' + pv + "</span><span>" + t.name + "</span>" +
-      "<small>" + (open ? (id === save.theme ? "現在用這個" : "點一下換成這個") : "再 " + (t.need - tot) + " 顆星星打開") + "</small></button>";
-  }).join("");
-  modal("themes", true);
-}
-$("themeList").addEventListener("click", (e) => {
-  const b = e.target.closest(".th");
-  if (!b || b.disabled) return;
-  save.theme = b.dataset.id; themeId = save.theme; persist(); sfx.unit(); openThemes();
-});
-
 // ───── 選關 ─────
-function lvKey(size, lv) { return size + "-" + lv; }
-function lvOpen(size, lv) { return lv === 0 || save.stars[lvKey(size, lv - 1)] > 0; }
+function lvKey(wid, lv) { return wid + "-" + lv; }
+function lvOpen(wid, lv) { return lv === 0 || save.stars[lvKey(wid, lv - 1)] > 0; }
 function openMap() {
   winTok++; tutTok++;
   $("totalStars").textContent = totalStars();
   const cur = save.cur;
   const rb = $("resumeBtn");
   if (validCur(cur)) {
-    const w = WORLDS.find((x) => x.size === cur.size);
+    const w = worldOf(cur.world);
     rb.hidden = false; rb.textContent = "繼續上次：" + w.name + " 第 " + (cur.level + 1) + " 關";
   } else rb.hidden = true;
   $("worlds").innerHTML = WORLDS.map((w) => {
     let firstNew = true;
     const lvs = w.blanks.map((b, i) => {
-      const st = save.stars[lvKey(w.size, i)] | 0, open = lvOpen(w.size, i);
+      const st = save.stars[lvKey(w.id, i)] | 0, open = lvOpen(w.id, i);
       const isNext = open && !st && firstNew;
       if (isNext) firstNew = false;
-      return '<button class="lv' + (open ? "" : " lock") + (isNext ? " next" : "") + '" data-size="' + w.size + '" data-lv="' + i + '"' +
+      return '<button class="lv' + (open ? "" : " lock") + (isNext ? " next" : "") + '" data-w="' + w.id + '" data-lv="' + i + '"' +
         ' aria-label="' + w.name + "第 " + (i + 1) + " 關" + (open ? "" : "（還沒打開）") + '">' + (open ? i + 1 : "") +
         '<span class="s">' + [1, 2, 3].map((k) => (k <= st ? "<b>★</b>" : "★")).join("") + "</span></button>";
     }).join("");
-    return '<div class="world w' + w.size + '"><h3><span class="em">' + w.icon + "</span>" + w.name + "<small>" + w.age + "</small></h3><p>" + w.desc +
+    return '<div class="world w' + w.id + '"><h3><span class="em">' + w.icon + "</span>" + w.name + "<small>" + w.age + "</small></h3><p>" + w.desc +
       '</p><div class="levels">' + lvs + "</div></div>";
   }).join("");
   show("map");
@@ -199,53 +166,53 @@ $("worlds").addEventListener("click", (e) => {
   if (!b) return;
   if (b.classList.contains("lock")) { sfx.bad(); b.classList.remove("nope"); void b.offsetWidth; b.classList.add("nope"); return; }
   sfx.tap();
-  startLevel(+b.dataset.size, +b.dataset.lv);
+  startLevel(b.dataset.w, +b.dataset.lv);
 });
 
 // ───── 一局遊戲的狀態 ─────
-const G = { size: 4, cfg: CFG[4], level: 0, sol: [], grid: [], given: [], notes: [], mistakes: 0, hints: 0, sel: -1, hintAt: -1, noteMode: false, tut: -1, busy: false };
+// grid 只放「對的」數字；放錯的數字記在 bad（紅字留在格子裡，可以改掉或擦掉）
+const G = { world: "a", cfg: CFG[N], level: 0, sol: [], grid: [], given: [], notes: [], bad: [], mistakes: 0, hints: 0, sel: -1, hintAt: -1, noteMode: false, tut: -1, busy: false };
 let cellEls = [];
 let winTok = 0, tutTok = 0;   // 畫面切走後，還在等的計時器就不要再動畫面
 
-function startLevel(size, level, resume) {
-  themeId = save.theme;
-  G.size = size; G.cfg = CFG[size]; G.level = level; G.tut = -1;
+function startLevel(wid, level, resume) {
+  const w = worldOf(wid);
+  if (!w) return;
+  G.world = wid; G.cfg = CFG[N]; G.level = level; G.tut = -1;
   if (resume) {
-    Object.assign(G, { sol: resume.sol, grid: resume.grid, given: resume.given, notes: resume.notes, mistakes: resume.mistakes | 0, hints: resume.hints | 0 });
+    Object.assign(G, { sol: resume.sol, grid: resume.grid, given: resume.given, notes: resume.notes, bad: resume.bad, mistakes: resume.mistakes | 0, hints: resume.hints | 0 });
   } else {
-    const w = WORLDS.find((x) => x.size === size);
-    const p = makePuzzle(size, w.blanks[level], rng((Date.now() ^ (Math.random() * 1e9)) >>> 0));
-    G.sol = p.sol; G.grid = p.grid.slice(); G.given = p.grid.map((v) => (v ? 1 : 0)); G.notes = p.grid.map(() => 0);
+    const p = makePuzzle(N, w.blanks[level], rng((Date.now() ^ (Math.random() * 1e9)) >>> 0));
+    G.sol = p.sol; G.grid = p.grid.slice(); G.given = p.grid.map((v) => (v ? 1 : 0)); G.notes = p.grid.map(() => 0); G.bad = p.grid.map(() => 0);
     G.mistakes = 0; G.hints = 0;
   }
   G.sel = -1; G.hintAt = -1; G.noteMode = false; G.busy = false;
-  const w = WORLDS.find((x) => x.size === size);
   $("gName").textContent = w.name + " " + (level + 1);
   $("game").classList.remove("tut", "tut-talk");
   $("gSkip").hidden = true; $("coachBtn").hidden = true;
-  $("noteBtn").hidden = size < 6;
   $("noteBtn").setAttribute("aria-pressed", "false");
   buildBoard(); buildPal(); meter();
   winTok++; tutTok++;
   show("game");
-  say(resume ? "歡迎回來！我們繼續吧。" : "點一個空格，再選下面的" + thingWord() + "！", "idle");
+  say(resume ? "歡迎回來！我們繼續吧。" : "點一個空格，再選數字！", "idle");
 }
 function saveCur() {
   if (G.tut >= 0) return;
-  save.cur = { size: G.size, level: G.level, sol: G.sol, grid: G.grid, given: G.given, notes: G.notes, mistakes: G.mistakes, hints: G.hints };
+  save.cur = { world: G.world, level: G.level, sol: G.sol, grid: G.grid, given: G.given, notes: G.notes, bad: G.bad, mistakes: G.mistakes, hints: G.hints };
   persist();
 }
 function validCur(c) {
   try {
-    if (!c || !Number.isInteger(c.size) || !CFG[c.size]) return false;
-    const n = c.size, len = n * n;
-    const w = WORLDS.find((x) => x.size === n);
+    if (!c) return false;
+    const w = worldOf(c.world), len = N * N;
     const ok = (a, f) => Array.isArray(a) && a.length === len && a.every(f);
-    return !!w && Number.isInteger(c.level) && c.level >= 0 && c.level < w.blanks.length &&
-      ok(c.sol, (v) => Number.isInteger(v) && v >= 1 && v <= n) &&
+    const good = !!w && Number.isInteger(c.level) && c.level >= 0 && c.level < w.blanks.length &&
+      ok(c.sol, (v) => Number.isInteger(v) && v >= 1 && v <= N) &&
       ok(c.grid, (v, i) => v === 0 || v === c.sol[i]) &&
       ok(c.given, (v) => v === 0 || v === 1) &&
       ok(c.notes, (v) => Number.isInteger(v) && v >= 0) && c.grid.includes(0);
+    if (good && !ok(c.bad, (v) => Number.isInteger(v) && v >= 0 && v <= N)) c.bad = new Array(len).fill(0);
+    return good;
   } catch (e) { return false; }
 }
 
@@ -265,13 +232,15 @@ function buildBoard() {
   }
 }
 function paint(i, pop) {
-  const el = cellEls[i], v = G.grid[i];
+  const el = cellEls[i], v = G.grid[i], bad = v ? 0 : G.bad[i];
+  el.classList.toggle("wrong", !!bad);
+  if (bad) { el.innerHTML = '<span class="v' + (pop ? " pop" : "") + '">' + sym(bad) + "</span>"; el.setAttribute("aria-label", "寫錯的 " + bad); return; }
   if (v) { el.innerHTML = '<span class="v' + (pop ? " pop" : "") + '">' + sym(v) + "</span>"; el.setAttribute("aria-label", symName(v)); return; }
   el.setAttribute("aria-label", "空格");
   const m = G.notes[i];
   if (!m) { el.innerHTML = ""; return; }
   const n = G.cfg.n;
-  let h = '<span class="notes" style="--nc:' + Math.ceil(Math.sqrt(n)) + '">';
+  let h = '<span class="notes" style="--nc:3">';
   for (let k = 1; k <= n; k++) h += "<span>" + (m & (1 << k) ? sym(k) : "") + "</span>";
   el.innerHTML = h + "</span>";
 }
@@ -328,21 +297,34 @@ $("pal").addEventListener("click", (e) => {
   if (b) pick(+b.dataset.v);
 });
 function pick(v) {
-  if (G.busy || v < 1 || v > G.cfg.n) return;
+  if (G.busy || v < 1 || v > N) return;
   const i = G.sel;
-  if (i < 0 || G.grid[i]) { say(G.tut >= 0 ? "先點亮亮的格子，再選" + thingWord() + "喔！" : "先點一個空空的格子喔！", "think"); sfx.tap(); return; }
-  if (G.noteMode) { G.notes[i] ^= 1 << v; paint(i); sfx.tap(); saveCur(); return; }
+  if (i < 0 || G.grid[i]) { say(G.tut >= 0 ? "先點亮亮的格子，再選數字喔！" : "先點一個空空的格子喔！", "think"); sfx.tap(); return; }
+  if (G.noteMode) { G.bad[i] = 0; G.notes[i] ^= 1 << v; paint(i); sfx.tap(); saveCur(); return; }
   if (G.sol[i] === v) { place(i, v); return; }
-  // 放錯了：不留在盤面上，告訴他為什麼
-  if (G.tut < 0) { G.mistakes++; meter(); saveCur(); }
+  // 放錯了：跟一般數獨一樣，數字會留在格子裡（紅色），可以直接改成別的數字，或用橡皮擦擦掉
+  const again = G.bad[i] === v;
+  G.bad[i] = v; G.notes[i] = 0; paint(i, !again);
+  if (G.tut < 0) { if (!again) G.mistakes++; meter(); saveCur(); }
   sfx.bad(); flash(cellEls[i], "shake", 400);
   const cf = conflictOf(G.grid, G.cfg, i, v);
-  if (cf) { flash(cellEls[cf.i], "clash", 900); say("這個" + UNIT_NAME[cf.type] + "已經有 {0} 了喔，換一個試試！", "oops", [v]); }
-  else say("{0} 放這裡的話，別的地方會卡住。再想想看！", "oops", [v]);
+  if (cf) { flash(cellEls[cf.i], "clash", 900); say("這個" + UNIT_NAME[cf.type] + "已經有 {0} 了喔，換一個數字試試！", "oops", [v]); }
+  else say("{0} 放這裡的話，別的格子會卡住。再想想看！", "oops", [v]);
+}
+function erase() {
+  if (G.busy) return;
+  const i = G.sel;
+  sfx.tap();
+  if (i < 0) { say("先點一格寫錯的數字，我再幫你擦掉。", "think"); return; }
+  if (G.given[i]) { say("這是題目給的數字，不能擦喔！", "think"); return; }
+  if (G.grid[i]) { say("這格已經答對了，不用擦喔！", "happy"); return; }
+  if (!G.bad[i] && !G.notes[i]) { say("這格是空的，沒有東西可以擦。", "think"); return; }
+  G.bad[i] = 0; G.notes[i] = 0; paint(i); saveCur();
+  say("擦掉了，再試一次！", "idle");
 }
 const PRAISE = ["答對了！", "好棒！", "就是這樣！", "你好厲害！", "沒錯！"];
 function place(i, v, byHint) {
-  G.grid[i] = v; G.notes[i] = 0;
+  G.grid[i] = v; G.notes[i] = 0; G.bad[i] = 0;
   for (const j of peersOf(G.cfg, i)) { if (G.notes[j] & (1 << v)) { G.notes[j] &= ~(1 << v); paint(j); } }
   clearMarks(); paint(i, true); palCounts(); sfx.place(v); refreshSel();
   // 排／行／框排滿了就亮一下
@@ -365,7 +347,7 @@ function place(i, v, byHint) {
   else say(PRAISE[Math.floor(Math.random() * PRAISE.length)], "happy");
 }
 
-// ───── 魔法棒提示：第一次告訴你看哪裡、為什麼；再按一次才幫忙放 ─────
+// ───── 提示：第一次告訴你看哪裡、為什麼；再按一次才幫忙放 ─────
 function hint() {
   if (G.busy || G.tut >= 0) return;
   const m = nextMove(G.grid, G.cfg);
@@ -375,30 +357,27 @@ function hint() {
   G.hintAt = m.i; G.sel = m.i; refreshSel(); sfx.hint();
   if (m.unit) for (const j of unitCells(G.cfg, m.unit.type, m.unit.idx)) cellEls[j].classList.add("hl");
   cellEls[m.i].classList.add("target");
-  const tail = "<br>想不到的話，再按一次魔法棒。";
-  if (m.why === "last") say("看亮亮的這個" + UNIT_NAME[m.unit.type] + "，只剩一格空的！少了誰呢？" + tail, "think");
-  else if (m.why === "only") say("看這一格！它的橫排、直行和框框裡，別的都出現過了，只剩一種能放。" + tail, "think");
+  const tail = "<br>想不到的話，再按一次提示。";
+  if (m.why === "last") say("看亮亮的這個" + UNIT_NAME[m.unit.type] + "，只剩一格空的！少了哪個數字呢？" + tail, "think");
+  else if (m.why === "only") say("看這一格！它的橫排、直行和框框裡，別的數字都出現過了，只剩一個能放。" + tail, "think");
   else say("在亮亮的這個" + UNIT_NAME[m.unit.type] + "裡，{0} 只有這一格可以放喔！", "think", [m.v]);
 }
 function toggleNotes() {
   G.noteMode = !G.noteMode;
   $("noteBtn").setAttribute("aria-pressed", String(G.noteMode));
   sfx.tap();
-  say(G.noteMode ? "小筆記打開了：先把「可能是誰」記在格子裡，不算答錯喔。" : "小筆記關掉了，現在選的會直接放上去。", "idle");
+  say(G.noteMode ? "小筆記打開了：先把「可能是幾」小小的記在格子裡，不算答錯喔。" : "小筆記關掉了，現在選的數字會直接填上去。", "idle");
 }
 
 // ───── 過關 ─────
 function win() {
   G.busy = true;
-  const s = starsNow(), key = lvKey(G.size, G.level);
-  const before = totalStars();
+  const s = starsNow(), key = lvKey(G.world, G.level);
   save.stars[key] = Math.max(save.stars[key] | 0, s);
   save.cur = null; persist();
-  const after = totalStars();
-  const newTheme = Object.keys(THEMES).find((id) => THEMES[id].need > before && THEMES[id].need <= after);
   const tok = ++winTok;
   cellEls.forEach((el, k) => { el.style.setProperty("--d", (k % G.cfg.n) * 0.05 + Math.floor(k / G.cfg.n) * 0.05 + "s"); flash(el, "spark", 1600); });
-  say("全部坐好了！", "happy");
+  say("全部填好了！", "happy");
   setTimeout(() => {
     if (tok !== winTok || !$("game").classList.contains("on")) return;
     sfx.win(); confetti();
@@ -406,11 +385,10 @@ function win() {
     for (let k = 0; k < s; k++) setTimeout(() => sfx.star(k), 900 + k * 280);
     const title = s === 3 ? "太厲害了！" : s === 2 ? "過關了，好棒！" : "過關了！";
     $("winTitle").textContent = title;
-    let msg = s === 3 ? "拿到三顆星星，大家都坐好囉！" : "再玩一次，試試看能不能拿三顆星星！";
+    let msg = s === 3 ? "拿到三顆星星，你是數獨小高手！" : "再玩一次，試試看能不能拿三顆星星！";
     $("winAgain").hidden = s === 3;
-    if (newTheme) msg = "新圖案「" + THEMES[newTheme].name + "」打開了！<br>回首頁按「換圖案」就可以用。";
     $("winMsg").innerHTML = msg;
-    const w = WORLDS.find((x) => x.size === G.size);
+    const w = worldOf(G.world);
     $("winNext").hidden = G.level + 1 >= w.blanks.length;
     modal("win", true);
     speak(title + msg.replace(/<[^>]+>/g, ""));
@@ -447,27 +425,27 @@ function confetti() {
 }
 
 // ───── 教學（可看可不看；隨時可以跳過） ─────
-const TUT_SOL = [1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1];
-const TUT_BLANK = [3, 8, 15];
+const TUT_SOL = "534678912672195348198342567859761423426853791713924856961537284287419635345286179".split("").map(Number);
+const TUT_BLANK = [8, 72, 40];
 const TUT = [
-  { say: "嗨！我是小熊波波！數獨就是幫小動物找座位的遊戲，我教你玩！", mood: "happy" },
-  { say: "規則一：每一個橫排，每種小動物只能出現一次。", hl: ["row", 1] },
-  { say: "規則二：每一個直行，也是每種只能出現一次。", hl: ["col", 1] },
-  { say: "規則三：粗粗的框框裡，也是每種只能出現一次。", hl: ["box", 0] },
-  { say: "換你試試看！這個橫排少了誰？先點亮亮的格子，再點小動物。", hl: ["row", 0], target: 3 },
-  { say: "答對了！再來，這個直行少了誰呢？", hl: ["col", 0], target: 8, mood: "happy" },
-  { say: "好棒！最後一個，這個框框裡少了誰？", hl: ["box", 3], target: 15, mood: "happy" },
-  { say: "你學會了！卡住的時候按「魔法棒提示」，我會告訴你看哪裡。準備好了嗎？", mood: "happy", end: true },
+  { say: "嗨！我是小熊波波！數獨就是把 1 到 9 填進格子的遊戲，我教你玩！", mood: "happy" },
+  { say: "規則一：每一個橫排，1 到 9 每個數字只能出現一次。", hl: ["row", 1] },
+  { say: "規則二：每一個直行，也是每個數字只能出現一次。", hl: ["col", 1] },
+  { say: "規則三：粗粗的框框裡，也是每個數字只能出現一次。", hl: ["box", 0] },
+  { say: "換你試試看！這個橫排少了哪個數字？先點亮亮的格子，再點數字。", hl: ["row", 0], target: 8 },
+  { say: "答對了！再來，這個直行少了哪個數字呢？", hl: ["col", 0], target: 72, mood: "happy" },
+  { say: "好棒！最後一個，這個框框裡少了哪個數字？", hl: ["box", 4], target: 40, mood: "happy" },
+  { say: "你學會了！卡住就按「提示」；寫錯了可以直接改，或用「橡皮擦」擦掉。準備好了嗎？", mood: "happy", end: true },
 ];
 function startTutorial() {
-  themeId = "animal";
-  G.size = 4; G.cfg = CFG[4]; G.level = 0; G.sol = TUT_SOL.slice();
+  G.cfg = CFG[N]; G.level = 0; G.sol = TUT_SOL.slice();
   G.grid = TUT_SOL.map((v, i) => (TUT_BLANK.includes(i) ? 0 : v));
-  G.given = G.grid.map((v) => (v ? 1 : 0)); G.notes = G.grid.map(() => 0);
+  G.given = G.grid.map((v) => (v ? 1 : 0)); G.notes = G.grid.map(() => 0); G.bad = G.grid.map(() => 0);
   G.mistakes = 0; G.hints = 0; G.sel = -1; G.hintAt = -1; G.noteMode = false; G.busy = false;
   winTok++; tutTok++;
   $("gName").textContent = "小教學";
   $("gSkip").hidden = false;
+  $("noteBtn").setAttribute("aria-pressed", "false");
   buildBoard(); buildPal(); meter();
   show("game");
   tutStep(0);
@@ -498,7 +476,6 @@ function endTutorial() {
   G.tut = -1; save.seenTut = true; persist();
   $("game").classList.remove("tut", "tut-talk");
   $("gSkip").hidden = true; $("coachBtn").hidden = true;
-  themeId = save.theme;
   openMap();
 }
 $("coachBtn").addEventListener("click", () => {
@@ -516,25 +493,25 @@ $("playBtn").addEventListener("click", () => {
 $("askYes").addEventListener("click", () => { modal("ask", false); save.seenTut = true; persist(); sfx.tap(); startTutorial(); });
 $("askNo").addEventListener("click", () => { modal("ask", false); save.seenTut = true; persist(); sfx.tap(); openMap(); });
 $("howBtn").addEventListener("click", () => { ac(); sfx.tap(); startTutorial(); });
-$("themeBtn").addEventListener("click", () => { ac(); sfx.tap(); openThemes(); });
-$("themeClose").addEventListener("click", () => { sfx.tap(); modal("themes", false); });
 $("sndBtn").addEventListener("click", toggleSound);
 $("gSnd").addEventListener("click", toggleSound);
 $("spkBtn").addEventListener("click", toggleSpeech);
 $("gSpk").addEventListener("click", toggleSpeech);
 $("mapBack").addEventListener("click", () => { sfx.tap(); show("home"); });
-$("resumeBtn").addEventListener("click", () => { sfx.tap(); const c = save.cur; if (validCur(c)) startLevel(c.size, c.level, c); else { save.cur = null; persist(); openMap(); } });
+$("resumeBtn").addEventListener("click", () => { sfx.tap(); const c = save.cur; if (validCur(c)) startLevel(c.world, c.level, c); else { save.cur = null; persist(); openMap(); } });
 $("gBack").addEventListener("click", () => { sfx.tap(); if (G.tut >= 0) endTutorial(); else openMap(); });
 $("hintBtn").addEventListener("click", hint);
 $("noteBtn").addEventListener("click", toggleNotes);
-$("winAgain").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.size, G.level); });
-$("winNext").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.size, G.level + 1); });
+$("eraseBtn").addEventListener("click", erase);
+$("winAgain").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.world, G.level); });
+$("winNext").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.world, G.level + 1); });
 $("winMap").addEventListener("click", () => { modal("win", false); sfx.tap(); openMap(); });
 
-// 鍵盤（電腦上玩）：數字鍵放圖案、方向鍵移動
+// 鍵盤（電腦上玩）：數字鍵填數字、方向鍵移動、Backspace 擦掉
 addEventListener("keydown", (e) => {
   if (!$("game").classList.contains("on") || !$("win").hidden) return;
   if (/^[1-9]$/.test(e.key)) { pick(+e.key); return; }
+  if ((e.key === "Backspace" || e.key === "Delete") && G.tut < 0) { e.preventDefault(); erase(); return; }
   const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
   if (!d || G.tut >= 0 || G.busy) return;
   e.preventDefault();
@@ -548,4 +525,4 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && win
 initHome();
 
 // 測試用（線上不影響）
-window.__sudoku = { G, save, TUT, startLevel, startTutorial, hint, pick };
+window.__sudoku = { G, save, TUT, WORLDS, startLevel, startTutorial, hint, pick, erase };
