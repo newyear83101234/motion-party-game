@@ -11,7 +11,7 @@ const IMG_SEL = 'img[alt^="已產生圖像"], img[alt^="Generated image"], img[a
 
 const ED = '[contenteditable=true][aria-label], #prompt-textarea';
 async function genCount(p) {   // 新版 DOM（11-01）：生成圖＝正方形、≥512 的 img；停止鈕看 aria-label
-  return p.evaluate(() => { const ims = [...document.querySelectorAll("main img, img")].filter(i => i.naturalWidth >= 512 && Math.abs(i.naturalWidth - i.naturalHeight) < 8 && !/blur/.test(getComputedStyle(i).filter));
+  return p.evaluate(() => { const ims = [...document.querySelectorAll("main img, img")].filter(i => i.naturalWidth >= 512 && (window.__anyRatio || Math.abs(i.naturalWidth - i.naturalHeight) < 8) && !/blur/.test(getComputedStyle(i).filter));
     const srcs = [...new Set(ims.map(i => i.src))]; const last = ims[ims.length - 1];
     return { n: srcs.length, last: srcs[srcs.length - 1] || null, alt: last ? (last.alt || "").slice(0, 40) : "", stop: !![...document.querySelectorAll("button")].find(b => /停止|Stop/i.test(b.getAttribute("aria-label") || "") || b.getAttribute("data-testid") === "stop-button") }; });
 }
@@ -24,7 +24,9 @@ async function upload(p, file) {
   await pick.setInputFiles(file); await sleep(6000);
 }
 async function typeSend(p, text) {
-  await p.click(ED); await p.keyboard.press("Control+A"); await p.keyboard.press("Delete"); await sleep(400);   // 12-05 別的對話的草稿會殘留在輸入框、跟這次的提示詞混在一起送出去 → 先清空、送出前核對
+  await p.keyboard.press("Escape"); await sleep(500);   // 12-19 新視窗偶爾跳宣傳小卡蓋住輸入框：先關掉，點不到就直接讓輸入框取得焦點
+  try { await p.click(ED, { timeout: 8000 }); } catch (e) { await p.focus(ED); }
+  await p.keyboard.press("Control+A"); await p.keyboard.press("Delete"); await sleep(400);   // 12-05 別的對話的草稿會殘留在輸入框、跟這次的提示詞混在一起送出去 → 先清空、送出前核對
   await p.keyboard.insertText(text); await sleep(800);
   const sq = t => t.replace(/\s/g, ""), got = sq(await p.evaluate(sel => document.querySelector(sel).innerText, ED));
   if (Math.abs(got.length - sq(text).length) > 20 || !got.startsWith(sq(text).slice(0, 20))) throw new Error(`輸入框內容不是這次的提示詞（${got.length} 字，應為 ${sq(text).length}），不送出`);
@@ -69,6 +71,7 @@ async function rename(p, title) {
     await p.goto(conv || "https://chatgpt.com/", { waitUntil: "domcontentloaded", timeout: 60000 });
     await p.waitForSelector(ED, { timeout: 60000 }); await sleep(2500);
     if (await p.$('[data-testid="login-button"]')) throw new Error("ChatGPT 沒登入");
+    if (process.env.ANY_RATIO) await p.addInitScript(() => { window.__anyRatio = true; }), await p.evaluate(() => { window.__anyRatio = true; });   // 12-19 橫式圖（首頁卡片）也收
     let first = !conv;
     for (const j of jobs) {
       const file = path.join(OUT, j.id + ".png");

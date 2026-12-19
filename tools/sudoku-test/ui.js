@@ -1,6 +1,6 @@
 // 數獨小森林 實玩測試（headless、靜音、假語音）——9×9 數字版（存檔 sudokuKids.v2）
 // 執行：node tools/sudoku-test/ui.js        （需要本機靜態伺服器 http://127.0.0.1:8765 在跑）
-// 環境變數：SU_URL 改網址；SU_ONLY=375|812|1180 只跑某個視窗寬度
+// 環境變數：SU_SEC=正規式 只跑名稱符合的段落；SU_URL 改網址；SU_ONLY=375|812|1180|768|360 只跑某個視窗寬度（768、360 只跑版面）
 const path = require("path");
 const fs = require("fs");
 const G = require("child_process").execSync("npm root -g").toString().trim();
@@ -18,6 +18,9 @@ const VPS = [
   { tag: "手機直式375x812", w: 375, h: 812 },
   { tag: "手機橫式812x375", w: 812, h: 375 },
   { tag: "平板橫式1180x820", w: 1180, h: 820 },
+  // 下面兩種只看版面（遊戲／過關視窗／排行榜視窗／首頁／九鈕一排），不跑整套
+  { tag: "平板直式768x1024", w: 768, h: 1024, layoutOnly: true },
+  { tag: "小手機360x640", w: 360, h: 640, layoutOnly: true },
 ].filter((v) => !process.env.SU_ONLY || String(v.w) === process.env.SU_ONLY);
 
 let pass = 0, fail = 0;
@@ -30,15 +33,74 @@ function chk(name, ok, info) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TUT_SOL = "534678912672195348198342567859761423426853791713924856961537284287419635345286179".split("").map(Number);
 
+const ZW = String.fromCharCode(0x200b), RLO = String.fromCharCode(0x202e);
+const ALLNETS = [];
+// ───── 假的排行榜伺服器（攔截 supabase.co 的所有請求，絕不放行到真的網路） ─────
+// 只接受測試身分（00000000-0000-4000-8000- 開頭）；其他身分的請求一律中止並記進 viol，測試會 FAIL
+const TEST_PRE = "00000000-0000-4000-8000-";
+function makeNet() {
+  const net = { reqs: [], viol: [], mode: "ok", boardMode: null, delay: 0, script: [],
+    players: [
+      { dev: "x1", name: "小明", score: 3000, levels: 12 }, { dev: "x2", name: "阿花", score: 2500, levels: 10 },
+      { dev: "x3", name: "Tom", score: 1800, levels: 8 }, { dev: "x4", name: "七七", score: 900, levels: 4 }, { dev: "x5", name: "大象", score: 500, levels: 2 },
+    ],
+    subs() { return net.reqs.filter((r) => r.fn === "sd_submit"); },
+    meOf(dev) { const all = net.players.slice().sort((a, b) => b.score - a.score); const k = all.findIndex((x) => x.dev === dev); return k < 0 ? null : { rank: k + 1, best: all[k].score, players: all.length }; },
+    async install(ctx) {
+      await ctx.route(/supabase\.co\/rest\/v1\/rpc\//, async (route) => {
+        const req = route.request();
+        const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST,OPTIONS" };
+        if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+        const fn = req.url().split("/rpc/")[1].split("?")[0];
+        let body = {}; try { body = JSON.parse(req.postData() || "{}"); } catch (e) { /* ignore */ }
+        net.reqs.push({ fn, body, t: Date.now() });
+        const dev = body.p_device;
+        if (typeof dev !== "string" || !dev.startsWith(TEST_PRE)) { net.viol.push({ fn, dev }); return route.abort("failed"); }
+        if (net.delay) await sleep(net.delay);
+        let beh = net.mode;
+        if (fn === "sd_submit" && net.script.length) beh = net.script.shift();
+        const out = (b, status) => route.fulfill({ status: status || 200, headers: cors, contentType: "application/json", body: typeof b === "string" ? b : JSON.stringify(b) });
+        if (beh === "abort") return route.abort("failed");
+        if (beh === "500") return out("boom", 500);
+        if (beh === "emptyobj") return out("{}");
+        if (beh === "nullarr") return out("[null]");
+        if (beh === "badrank") return out([{ rank: "1", best: "x", players: null }]);
+        if (fn === "sd_submit") {
+          let m = net.players.find((x) => x.dev === dev);
+          if (!m) { m = { dev, name: "", score: 0, levels: 0 }; net.players.push(m); }
+          m.name = body.p_name; m.score = Math.max(m.score, body.p_score); m.levels = body.p_levels;
+          return out([net.meOf(dev)]);
+        }
+        if (fn === "sd_me") { const m = net.meOf(dev); return out(m ? [m] : []); }
+        if (fn === "sd_board") {
+          if (net.boardMode === "evil") return out([
+            { name: "<img src=x onerror=window.__xss=1>", score: 999, levels: 3, is_me: false },
+            { name: "長".repeat(100), score: 1e30, levels: -5, is_me: true },
+            { name: "‮evil​​ABCDEFGH", score: "<b>x</b>", levels: "x" },
+            null, 7, "str", { name: null, score: null },
+          ]);
+          if (net.boardMode === "wide") return out([1, 2, 3, 4, 5].map((k) => ({ name: "魑魅魍魎魑魅魍魎", score: 99999 - k, levels: 36, is_me: k === 3 })));
+          const all = net.players.slice().sort((a, b) => b.score - a.score).slice(0, 5);
+          return out(all.map((x) => ({ name: x.name || "玩家", score: x.score, levels: x.levels, is_me: x.dev === dev })));
+        }
+        return out([]);
+      });
+    },
+  };
+  return net;
+}
+
 // ───── 開頁 ─────
 // initRaw：在頁面腳本跑之前寫入 localStorage 的原文（字串）；只在這個分頁第一次載入時寫，reload 不會再蓋
 async function mk(browser, vp, { initRaw, initObj } = {}) {
   const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h } });
+  const net = makeNet(); ALLNETS.push(net); await net.install(ctx);   // 排行榜網路一律用假伺服器，絕不連到真的 supabase
   await ctx.addInitScript(() => {
     window.__spoken = [];
+    window.__ssTouch = 0;   // 頁面碰了幾次 speechSynthesis（語音已拿掉，應為 0）
     const fake = { speaking: false, cancel() {}, getVoices() { return []; }, onvoiceschanged: null,
       speak(u) { if (u.text.trim()) window.__spoken.push(u.text); setTimeout(() => { u.onend && u.onend(); }, 250); } };
-    Object.defineProperty(window, "speechSynthesis", { value: fake, configurable: true });
+    Object.defineProperty(window, "speechSynthesis", { get() { window.__ssTouch++; return fake; }, configurable: true });
   });
   const raw = initRaw !== undefined ? initRaw : initObj !== undefined ? JSON.stringify(initObj) : undefined;
   if (raw !== undefined) {
@@ -53,7 +115,7 @@ async function mk(browser, vp, { initRaw, initObj } = {}) {
   await p.goto(URL);
   await p.waitForFunction(() => !!window.__sudoku, null, { timeout: 20000 });
   await sleep(200);
-  return { ctx, p, errs };
+  return { ctx, p, errs, net };
 }
 const on = (p, id) => p.evaluate((id) => document.getElementById(id).classList.contains("on"), id);
 const vis = (p, sel) => p.evaluate((sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return !e.hidden && cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0; }, sel);
@@ -109,7 +171,7 @@ async function layout(p, what, mode) {
         items.push([id, e, 1]);
       }
     }
-    for (const id of ["gBack", "gSkip", "coachBtn", "gSpk", "gSnd"]) { const e = document.getElementById(id); if (shown(e)) items.push([id, e, id === "coachBtn" ? 1 : 0]); }
+    for (const id of ["gBack", "gSkip", "coachBtn", "gSnd"]) { const e = document.getElementById(id); if (shown(e)) items.push([id, e, id === "coachBtn" ? 1 : 0]); }
     let minW = 1e9, minH = 1e9;
     const side = document.querySelector(".side"), sr = R(side), sideCS = getComputedStyle(side);
     items.forEach(([nm, e, inSide]) => {
@@ -144,13 +206,16 @@ async function layout(p, what, mode) {
 }
 
 // 每一段測試各自 try/catch，一段丟例外不會拖垮後面
+let LAYOUT_ONLY = false;
 async function section(name, fn) {
-  try { await fn(); } catch (e) { chk("【" + name + "】測試腳本丟例外", false, String(e.stack || e).slice(0, 500)); }
+  if (process.env.SU_SEC && !new RegExp(process.env.SU_SEC).test(name)) return;   // 只跑名稱符合的段落（除錯用）
+  if (LAYOUT_ONLY && !/版面|九鈕/.test(name)) return;   // 768／360 只看版面
+  try { await fn(); } catch (e) { chk("【" + name + "】測試腳本丟例外", false, String(e.stack || e).split("\n").filter((l, i) => i < 2 || /ui.js/.test(l)).join(" | ").slice(0, 600)); }
 }
 
 // ───── 各項測試 ─────
 async function run(browser, vp) {
-  TAG = vp.tag;
+  TAG = vp.tag; LAYOUT_ONLY = !!vp.layoutOnly;
   const shot = async (p, name) => p.screenshot({ path: path.join(SHOTS, vp.w + "x" + vp.h + "-" + name + ".png") });
 
   // 1 + 2 + 3：首頁、第一次詢問、選關
@@ -809,6 +874,436 @@ async function run(browser, vp) {
       await ctx.close();
     }
   });
+
+  // ═════════ 以下是「語音拿掉＋計分排行榜＋盤面兩色＋首頁新鈕」的新檢查（A／B／C／D）═════════
+  // 網路：每個測試分頁都由 mk() 裝上假的排行榜伺服器（net），只收測試身分，其他身分一律中止並記為違規
+  const SRC = (f) => fs.readFileSync(path.join(__dirname, "..", "..", f), "utf8");
+  const levelPtsRef = (w, blanks, stars, secs) => { const base = { a: 100, b: 200, c: 300 }[w]; const s = Math.min(3, Math.max(0, stars | 0)); if (!s) return 0; return base * s + Math.round(base * Math.max(0, 1 - secs / (blanks * 20))); };
+  const BLANKS = { a: 12, b: 27, c: 39 };
+  const sumPts = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const fillSecs = (p, leave) => p.evaluate((leave) => { const S = window.__sudoku, G = S.G; const em = []; G.grid.forEach((v, i) => { if (!v) em.push(i); }); em.slice(0, em.length - (leave || 0)).forEach((i) => { G.sel = i; S.pick(G.sol[i]); }); return { secs: G.secs }; }, leave || 0);
+  const guardTest = async (p, what) => { const g = await p.evaluate(() => ({ t: window.__sudoku.RK.IS_TEST, dev: window.__sudoku.save.dev })); chk("B [" + what + "] 測試身分護欄：RK.IS_TEST=true", g.t === true, g); return g; };
+  const noViol = (net, what) => chk("B [" + what + "] 所有送出的請求身分都是測試身分（0 筆違規）", net.viol.length === 0 && net.reqs.every((r) => String(r.body.p_device || "").startsWith(TEST_PRE)), net.viol);
+  const gotoGame = async (p, w, lv) => { await p.evaluate(([w, lv]) => window.__sudoku.startLevel(w, lv), [w, lv || 0]); await sleep(150); };
+  const closeWin = (p) => p.evaluate(() => { document.getElementById("win").hidden = true; });   // 過關視窗用 API 開的時候，要關掉才點得到後面的東西
+  const setScores = (net, arr) => net.players.forEach((x, i) => { x.score = arr[i]; });
+
+  // ── A：語音整個拿掉 ──
+  await section("A 語音拿掉", async () => {
+    const hits = ["js/sudoku.js", "js/sudoku-rank.js", "js/sudoku-core.js", "sudoku.html"].map((f) => [f, (SRC(f).match(/speechSynthesis|SpeechSynthesisUtterance|\.speak\(|getVoices|念給我聽/g) || []).length]);
+    chk("A 原始碼（sudoku.js／rank／core／html）完全沒有 speechSynthesis／speak／getVoices／「念給我聽」", hits.every((h) => h[1] === 0), hits);
+    const { ctx, p, errs } = await mk(browser, vp, { initObj: { seenTut: true } });
+    const home = await p.evaluate(() => ({ txt: document.getElementById("home").innerText, spk: !!document.getElementById("gSpk"), anySpk: [...document.querySelectorAll("[id],[class]")].filter((e) => /spk|speak|speech|voice|念/i.test(e.id + " " + e.className + " " + (e.getAttribute("aria-label") || ""))).map((e) => e.id || e.className) }));
+    chk("A 首頁沒有「念給我聽」字樣、沒有任何 spk／speak／speech／voice／念 命名的元素（含 #gSpk）", !/念/.test(home.txt) && !home.spk && home.anySpk.length === 0, home);
+    chk("A 首頁音效鈕 #sndBtn 還在", await vis(p, "#sndBtn"));
+    await gotoGame(p, "a", 0);
+    chk("A 遊戲中沒有 #gSpk、#gSnd（音效）還在", !(await p.evaluate(() => !!document.getElementById("gSpk"))) && (await vis(p, "#gSnd")));
+    // 玩一輪：放錯、提示、橡皮擦、筆記、教學、過關
+    const e = (await empties(p))[0]; await uiPlace(p, e, wrongFor(await solOf(p, e), 0)); await p.click("#hintBtn", T); await p.click("#noteBtn", T); await p.click("#eraseBtn", T);
+    await p.evaluate(() => window.__sudoku.startTutorial()); await sleep(200); await p.click("#coachBtn", F); await sleep(100);
+    await p.evaluate(() => window.__sudoku.startLevel("a", 1)); await fillSecs(p, 0); await sleep(1300);
+    const sp = await p.evaluate(() => ({ spoken: window.__spoken.length, touch: window.__ssTouch }));
+    chk("A 玩一輪（放錯／提示／筆記／教學／過關）：假 speechSynthesis 完全沒被碰過（speak 0 次、全域屬性存取 0 次）", sp.spoken === 0 && sp.touch === 0, sp);
+    await closeWin(p); await p.evaluate(() => window.__sudoku.startLevel("a", 0)); await sleep(100);
+    const a0 = await p.getAttribute("#gSnd", "aria-pressed"); await p.click("#gSnd", T); const a1 = await p.getAttribute("#gSnd", "aria-pressed");
+    chk("A 遊戲中 #gSnd 可切換音效，且存檔 sound 跟著變", a0 === "true" && a1 === "false" && (await stored(p)).sound === false, { a0, a1 });
+    chk("A 無 error", errs.length === 0, errs);
+    await ctx.close();
+  });
+
+  // ── B：分數公式、每關最好、舊存檔補分、壞 pts ──
+  await section("B 分數公式與存檔", async () => {
+    const { ctx, p, errs } = await mk(browser, vp, { initObj: { seenTut: true } });
+    const rows = [];
+    for (const w of ["a", "b", "c"]) for (const st of [0, 1, 2, 3, 5, -1]) for (const secs of [0, 1, 60, 120, 239, 240, 241, 5000]) rows.push([w, BLANKS[w], st, secs]);
+    const got = await p.evaluate((rows) => rows.map(([w, b, s, t]) => window.__sudoku.RK.levelPts(w, b, s, t)), rows);
+    const bad = rows.map((r, i) => [r, got[i], levelPtsRef(r[0], r[1], r[2], r[3])]).filter((x) => x[1] !== x[2]);
+    chk("B levelPts：" + rows.length + " 組（3 世界×6 種星數×8 種秒數）都等於「難度分×星星＋round(難度分×max(0,1−秒/(空格×20)))」", bad.length === 0, bad.slice(0, 5));
+    const ex = await p.evaluate(() => { const L = window.__sudoku.RK.levelPts; return [L("a", 12, 3, 0), L("a", 12, 3, 120), L("a", 12, 3, 240), L("c", 39, 3, 0), L("c", 39, 3, NaN), L("c", 39, 3, -3), L("c", 39, 0, 0), L("z", 9, 3, 0), L("a", 0, 3, 10)]; });
+    chk("B 手算：a/12空/3星 0秒=400、120秒=350、240秒=300；c 滿分=1200；NaN／負秒無速度加分=900；0 星=0；未知世界=0；空格 0 不當掉", JSON.stringify(ex.slice(0, 7)) === JSON.stringify([400, 350, 300, 1200, 900, 900, 0]) && ex[7] === 0 && Number.isFinite(ex[8]), ex);
+    await gotoGame(p, "a", 0);
+    await p.evaluate(() => { window.__sudoku.G.secs = 200; });
+    const r1 = await fillSecs(p, 0); await sleep(1300);
+    const want1 = levelPtsRef("a", 12, 3, r1.secs);
+    let sv = await stored(p);
+    chk("B 過關：存檔 pts['a-0'] = 公式值（" + want1 + "，秒數 " + r1.secs + "）", sv.pts && sv.pts["a-0"] === want1, { pts: sv.pts, r1 });
+    await p.evaluate(() => window.__sudoku.startLevel("a", 0)); await sleep(150);
+    await p.evaluate(() => { window.__sudoku.G.secs = 239; });
+    await fillSecs(p, 0); await sleep(1300);
+    sv = await stored(p);
+    chk("B 同一關玩得更差（239 秒）：pts 不往下掉（維持舊的最好）", sv.pts["a-0"] === want1, sv.pts);
+    await p.evaluate(() => window.__sudoku.startLevel("a", 0)); await sleep(150);
+    await p.evaluate(() => { window.__sudoku.G.secs = 5; });
+    const r3 = await fillSecs(p, 0); await sleep(1300);
+    sv = await stored(p);
+    chk("B 同一關玩得更好（約 5 秒）：pts 升級為新公式值（" + levelPtsRef("a", 12, 3, r3.secs) + "）", sv.pts["a-0"] === levelPtsRef("a", 12, 3, r3.secs) && sv.pts["a-0"] > want1, { pts: sv.pts, r3 });
+    const txt = await p.textContent("#winPts");
+    chk("B 過關視窗 #winPts 含「新紀錄！」且總分＝全部 pts 相加", /新紀錄！/.test(txt) && txt.endsWith("總分 " + sumPts(sv.pts).toLocaleString("en-US")), txt);
+    await p.evaluate(() => window.__sudoku.startLevel("b", 0)); await sleep(150);
+    await p.evaluate(() => { window.__sudoku.G.secs = 100; window.__sudoku.G.mistakes = 5; });   // 5 次錯 → 2 星
+    const r4 = await fillSecs(p, 0); await sleep(1300);
+    sv = await stored(p);
+    chk("B 世界 b、2 星：pts['b-0'] = " + levelPtsRef("b", 27, 2, r4.secs), sv.pts["b-0"] === levelPtsRef("b", 27, 2, r4.secs), { pts: sv.pts, r4 });
+    chk("B 總分 __sudoku.totalPts() = pts 全部相加", (await p.evaluate(() => window.__sudoku.totalPts())) === sumPts(sv.pts), sv.pts);
+    chk("B 無 error", errs.length === 0, errs);
+    await ctx.close();
+
+    // 舊存檔只有 stars：補「難度分×星星」
+    const o = await mk(browser, vp, { initObj: { seenTut: true, stars: { "a-0": 3, "b-1": 2, "c-0": 1, "a-1": 1 } } });
+    const mig = await o.p.evaluate(() => ({ pts: window.__sudoku.save.pts, tot: window.__sudoku.totalPts() }));
+    chk("B 舊存檔（只有 stars）載入補分：a-0=300、b-1=400、c-0=300、a-1=100，總分 1100", mig.pts["a-0"] === 300 && mig.pts["b-1"] === 400 && mig.pts["c-0"] === 300 && mig.pts["a-1"] === 100 && mig.tot === 1100, mig);
+    const o2 = await mk(browser, vp, { initObj: { seenTut: true, stars: { "a-0": 3 }, pts: { "a-0": 380 } } });
+    chk("B 舊存檔已有 pts：不會被「難度分×星星」蓋掉（保留 380）", (await o2.p.evaluate(() => window.__sudoku.save.pts["a-0"])) === 380);
+    await o.ctx.close(); await o2.ctx.close();
+
+    // 壞 pts：[名稱, 塞進去的 pts, 期望留下的鍵與值]
+    const variants = [
+      ["負數／小數／超過 1200／字串／null／0", { "a-0": -5, "a-1": 1.5, "a-2": 1201, "a-3": "100", "a-4": null, "a-5": 0, "a-6": 1200, "a-7": 1 }, { "a-6": 1200, "a-7": 1 }],
+      ["怪 key（z-0、constructor 之外的：空字串、1-0、-0、zz）", { "z-0": 100, "": 100, "1-0": 100, "zz": 100, "a-0": 100 }, { "a-0": 100 }],
+      ["格式怪的 key（abc、a-xyz、a-999、b-、cat、constructor）", { "abc": 100, "a-xyz": 100, "a-999": 100, "b-": 100, "cat": 100, "constructor": 100, "a-0": 100 }, { "a-0": 100 }],
+      ["pts 是陣列", [100, 200], {}], ["pts 是字串", "abc", {}], ["pts 是數字", 42, {}], ["pts 是 null", null, {}],
+    ];
+    for (const [nm, pts, want] of variants) {
+      const o = await mk(browser, vp, { initObj: { seenTut: true, pts } });
+      const r = await o.p.evaluate(() => ({ pts: window.__sudoku.save.pts, tot: window.__sudoku.totalPts(), home: document.getElementById("home").classList.contains("on") }));
+      const okKeys = JSON.stringify(Object.keys(r.pts).sort()) === JSON.stringify(Object.keys(want).sort());
+      chk("B 壞 pts〔" + nm + "〕：頁面正常、無 error", r.home && o.errs.length === 0, { home: r.home, errs: o.errs });
+      chk("B 壞 pts〔" + nm + "〕：只留合法關卡鍵（" + Object.keys(want).join(",") + "）、總分 " + sumPts(want), okKeys && r.tot === sumPts(want), r);
+      await o.ctx.close();
+    }
+  });
+
+  // ── B：計時 ──
+  await section("B 計時", async () => {
+    const { ctx, p, errs } = await mk(browser, vp, { initObj: { seenTut: true } });
+    const secs = () => p.evaluate(() => window.__sudoku.G.secs);
+    await sleep(100); const h0 = await secs(); await sleep(2300); chk("B 首頁停 2.3 秒：G.secs 不動", (await secs()) === h0, [h0, await secs()]);
+    await p.click("#playBtn", T); const m0 = await secs(); await sleep(2300); chk("B 選關畫面停 2.3 秒：G.secs 不動", (await secs()) === m0);
+    await gotoGame(p, "a", 0);
+    const s0 = await secs(); chk("B 開新關 secs 從 0 開始", s0 <= 1, s0);
+    await sleep(3300); const s1 = await secs();
+    chk("B 遊戲中 3.3 秒 → +3（容許 ±1）", s1 - s0 >= 2 && s1 - s0 <= 4, [s0, s1]);
+    await p.evaluate(() => window.__sudoku.openRank()); await sleep(200);
+    const k0 = await secs(); await sleep(2500); const k1 = await secs();
+    chk("B 排行榜開著 2.5 秒：secs 不動", k1 === k0, [k0, k1]);
+    const e = (await empties(p))[0]; await p.evaluate((e) => { window.__sudoku.G.sel = e; }, e);
+    const sol = await solOf(p, e), m1 = (await info(p)).mistakes;
+    await p.keyboard.press(String(sol)); await p.keyboard.press("Backspace"); await sleep(100);
+    chk("B 排行榜開著按「正確」數字鍵：盤面該格沒被填", (await grid(p))[e] === 0 && (await bads(p))[e] === 0, { g: (await grid(p))[e], b: (await bads(p))[e] });
+    await p.keyboard.press(String(wrongFor(sol, 0))); await sleep(100);
+    chk("B 排行榜開著按「錯誤」數字鍵：沒有紅字、mistakes 沒增加", (await bads(p))[e] === 0 && (await info(p)).mistakes === m1, await info(p));
+    await p.click("#rankName", T); await p.keyboard.type("123"); await p.keyboard.press("Tab"); await sleep(100);
+    chk("B 在名字欄打數字 123：進得了輸入框、不會填到盤面", (await grid(p))[e] === 0 && (await p.inputValue("#rankName")).startsWith("123"), await p.inputValue("#rankName"));
+    await p.fill("#rankName", ""); await p.keyboard.press("Tab");
+    await p.click("#rankClose", T); await sleep(150);
+    await p.keyboard.press(String(sol)); await sleep(100);
+    chk("B 關掉排行榜後數字鍵恢復可用（選中格填上對的數字）", (await grid(p))[e] === sol, (await grid(p))[e]);
+    await p.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); });
+    const v0 = await secs(); await sleep(2500); const v1 = await secs();
+    chk("B 分頁隱藏（document.hidden=true）2.5 秒：secs 不動", v1 === v0, [v0, v1]);
+    await p.evaluate(() => { delete document.hidden; });
+    await sleep(2300); chk("B 分頁回來後恢復計時", (await secs()) > v1, [v1, await secs()]);
+    await fillSecs(p, 0);
+    const w0 = await secs(); await sleep(400); const w1 = await secs(); await sleep(1500); const w2 = await secs();
+    chk("B 過關動畫 0.9 秒＋過關視窗開著：secs 完全不動（" + [w0, w1, w2].join("→") + "）", w0 === w1 && w1 === w2, [w0, w1, w2]);
+    await closeWin(p); await p.evaluate(() => window.__sudoku.startTutorial()); await sleep(100); const t0 = await secs(); await sleep(2300);
+    chk("B 教學中 2.3 秒：secs 不動", (await secs()) === t0, [t0, await secs()]);
+    await p.evaluate(() => window.__sudoku.startLevel("b", 0)); await sleep(100);
+    await p.evaluate(() => { window.__sudoku.G.secs = 37; });
+    const e2 = (await empties(p))[0]; await uiPlace(p, e2, await solOf(p, e2));
+    const cs = (await stored(p)).cur;
+    chk("B 放一格後 save.cur.secs 有存、值 ≈ 當下 G.secs（37～39）", cs && Number.isInteger(cs.secs) && cs.secs >= 37 && cs.secs <= 39, cs && cs.secs);
+    await p.reload(); await p.waitForFunction(() => !!window.__sudoku); await sleep(200);
+    await p.click("#playBtn", T); await p.click("#resumeBtn", T); await sleep(100);
+    const rs = await secs();
+    chk("B 重新整理→繼續上次：G.secs 從存的值接著算（37～40）", rs >= 37 && rs <= 40, rs);
+    await sleep(2300); chk("B 繼續後仍在走", (await secs()) > rs, [rs, await secs()]);
+    const e3 = (await empties(p))[0]; await uiPlace(p, e3, await solOf(p, e3));
+    const saved = (await stored(p)).cur.secs;
+    await sleep(3300); await p.click("#gBack", T); await p.reload(); await p.waitForFunction(() => !!window.__sudoku); await sleep(150);
+    await p.click("#playBtn", T); await p.click("#resumeBtn", T);
+    const lost = await secs();
+    console.log("  INFO [" + TAG + "] 最後一次放格後又想了 3.3 秒才離開：繼續時 secs=" + lost + "（放格當下存 " + saved + "）→ " + (lost <= saved + 1 ? "離開時沒存、這幾秒不見（輕微）" : "有保留"));
+    chk("B 無 error", errs.length === 0, errs);
+    await ctx.close();
+  });
+
+  // ── B：過關視窗、上傳、排行榜、改名 ──
+  await section("B 過關上傳與排行榜", async () => {
+    const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true } });
+    setScores(net, [900, 800, 300, 200, 100]);   // 我過第一關約 370～520 分 → 會排第 3 名
+    await guardTest(p, "過關上傳");
+    await gotoGame(p, "a", 0);
+    await p.evaluate(() => { window.__sudoku.G.secs = 65; });
+    const r = await fillSecs(p, 0); await sleep(1500);
+    const want = levelPtsRef("a", 12, 3, r.secs);
+    const txt = await p.textContent("#winPts"), rk = await p.textContent("#winRank");
+    chk("B #winPts 格式「用了 1 分 N 秒・這一關 X 分・總分 Y」且數字對（秒 " + r.secs + "、X=Y=" + want + "）", txt === "用了 1 分 " + (r.secs - 60) + " 秒・這一關 " + want + " 分・總分 " + want, txt);
+    const sub = net.subs();
+    chk("B 送出 1 次 sd_submit：p_score=總分、p_levels=1、p_name=玩家、p_device 為測試身分", sub.length === 1 && sub[0].body.p_score === want && sub[0].body.p_levels === 1 && sub[0].body.p_name === "玩家" && sub[0].body.p_device.startsWith(TEST_PRE), sub.map((s) => s.body));
+    chk("B #winRank 顯示「🏆 排行第 3 名（共 6 人）」（假伺服器）", rk === "🏆 排行第 3 名（共 6 人）", rk);
+    const sv = await stored(p);
+    chk("B 成功後 save.pend=false、save.me={rank:3,best:" + want + ",players:6}", sv.pend === false && sv.me && sv.me.best === want && sv.me.rank === 3 && sv.me.players === 6, { pend: sv.pend, me: sv.me });
+    await p.click("#winRank", T); await sleep(500);
+    chk("B 點 #winRank 開出排行榜視窗 #rank", await vis(p, "#rank"));
+    const lst = await p.evaluate(() => [...document.querySelectorAll("#rankList li")].map((li) => ({ cls: li.className, t: li.innerText.replace(/\s+/g, " ") })));
+    chk("B #rankList 剛好 5 列、分數由高到低（900,800," + want + ",300,200）", lst.length === 5 && lst.map((x) => x.t.split(" ")[2]).join(",") === ["900", "800", String(want), "300", "200"].join(","), lst.map((x) => x.t));
+    chk("B 只有第 3 列（我）有 class me", lst.map((x) => x.cls).join(",") === ",,me,,", lst.map((x) => x.cls));
+    const meTxt = await p.textContent("#rankMe");
+    chk("B #rankMe =「玩家 現在第 3 名（共 6 人）・總分 " + want + " 分」", meTxt === "玩家 現在第 3 名（共 6 人）・總分 " + want + " 分", meTxt);
+    await p.fill("#rankName", "  新名字很長很長很長很長很長  ");
+    const nv = await p.inputValue("#rankName");
+    chk("B 名字欄 maxlength=8：輸入 11 字以上時輸入框最多 8 個字元", nv.length <= 8, nv);
+    const before = net.subs().length;
+    const imm = await p.evaluate(() => { document.getElementById("rankName").blur(); const li = document.querySelector("#rankList li.me .nm"); return { name: li && li.textContent, input: document.getElementById("rankName").value, rows: document.querySelectorAll("#rankList li").length }; });
+    chk("B 離開輸入框的當下，is_me 那列的名字立刻變成新名字（不用等伺服器）", imm.name === imm.input && imm.input.length > 0 && imm.input.length <= 8, imm);
+    await sleep(900);
+    const nm = await p.inputValue("#rankName");
+    chk("B 名字存成 ≤8 字（" + nm + "）、save.name 一致、前後空白被去掉", [...nm].length <= 8 && nm === nm.trim() && (await stored(p)).name === nm, { nm, st: (await stored(p)).name });
+    const sub2 = net.subs();
+    chk("B 改名後恰好多送 1 次 sd_submit，p_name = 新名字、p_score 不變", sub2.length === before + 1 && sub2[sub2.length - 1].body.p_name === nm && sub2[sub2.length - 1].body.p_score === want, sub2.slice(-2).map((s) => s.body));
+    const lst2 = await p.evaluate(() => [...document.querySelectorAll("#rankList li")].map((li) => ({ cls: li.className, nm: li.querySelector(".nm").textContent })));
+    chk("B 重新抓榜單後 is_me 那列（僅 1 列）的名字仍是新名字", lst2.filter((x) => x.cls === "me").length === 1 && lst2.find((x) => x.cls === "me").nm === nm, lst2);
+    chk("B 改名後 #rankMe 開頭是新名字", (await p.textContent("#rankMe")).startsWith(nm + " 現在第"), await p.textContent("#rankMe"));
+    const c0 = net.subs().length; await p.click("#rankName", T); await p.keyboard.type("AB", { delay: 60 }); await sleep(400);
+    chk("B 打字中（還沒離開輸入框）不送出", net.subs().length === c0, [c0, net.subs().length]);
+    await p.fill("#rankName", "      "); await p.keyboard.press("Tab"); await sleep(900);
+    const ws = await p.evaluate(() => ({ v: document.getElementById("rankName").value, name: window.__sudoku.save.name, me: document.getElementById("rankMe").textContent, rows: [...document.querySelectorAll("#rankList li.me .nm")].map((x) => x.textContent) }));
+    const lastSub = net.subs().slice(-1)[0].body;
+    console.log("  INFO [" + TAG + "] 名字只打空白：輸入框=" + JSON.stringify(ws.v) + " save.name=" + JSON.stringify(ws.name) + " 送出 p_name=" + JSON.stringify(lastSub.p_name) + " 我那列=" + JSON.stringify(ws.rows) + " #rankMe=" + ws.me);
+    chk("B 名字只打空白：不當掉、save.name 變空字串、送出名字退回「玩家」、輸入框清成空、我那列顯示「玩家」", ws.name === "" && lastSub.p_name === "玩家" && ws.v === "" && ws.rows[0] === "玩家", { ws, lastSub });
+    await p.click("#rankClose", T); await sleep(150);
+    chk("B #rankClose 關得掉排行榜、底下過關視窗還在", !(await vis(p, "#rank")) && (await vis(p, "#win")));
+    noViol(net, "過關上傳");
+    chk("B 無 error", errs.length === 0, errs);
+    await ctx.close();
+  });
+
+  await section("B 首頁排行榜與補傳", async () => {
+    const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true } });
+    await guardTest(p, "首頁排行榜");
+    chk("D 首頁 #rankBtn 可見、字樣含「排行榜」", (await vis(p, "#rankBtn")) && /排行榜/.test(await p.textContent("#rankBtn")));
+    await p.click("#rankBtn", T); await sleep(600);
+    const lst = await p.evaluate(() => [...document.querySelectorAll("#rankList li")].map((li) => li.className));
+    chk("B 開排行榜：前五名 5 列，沒玩過沒有 me 列、沒送出任何成績", lst.length === 5 && lst.every((c) => c !== "me") && net.subs().length === 0, { lst, subs: net.subs().length });
+    chk("B 沒玩過的 #rankMe 寫「還沒上榜，過一關就會上去喔！」", /還沒上榜，過一關就會上去喔！/.test(await p.textContent("#rankMe")), await p.textContent("#rankMe"));
+    chk("B 排行榜視窗可見：#rankList #rankMe #rankName #rankClose", (await vis(p, "#rankList")) && (await vis(p, "#rankMe")) && (await vis(p, "#rankName")) && (await vis(p, "#rankClose")));
+    await p.click("#rankClose", T);
+    noViol(net, "首頁排行榜");
+    await ctx.close();
+    // 存檔裡是別人的真身分 + pend：不可用真身分送出
+    const realId = "123e4567-e89b-42d3-a456-426614174000";
+    const o = await mk(browser, vp, { initObj: { seenTut: true, pts: { "a-0": 300 }, dev: realId, pend: true, name: "我的綽號" } });
+    await sleep(900);
+    const sv = await stored(o.p);
+    chk("B 存檔裡是非測試身分（真 UUID）：被丟掉、改用測試身分；載入時補傳用測試身分、名字沿用、分數 300", sv.dev.startsWith(TEST_PRE) && sv.dev !== realId && o.net.subs().length === 1 && o.net.subs()[0].body.p_name === "我的綽號" && o.net.subs()[0].body.p_score === 300 && o.net.viol.length === 0, { dev: sv.dev, subs: o.net.subs().map((s) => s.body), viol: o.net.viol });
+    chk("B 載入時 pend=true 的舊成績自動補傳，成功後 pend=false", sv.pend === false, sv.pend);
+    await o.ctx.close();
+  });
+
+  await section("B 沒網路與補傳", async () => {
+    const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true } });
+    net.mode = "abort";
+    await guardTest(p, "沒網路");
+    await gotoGame(p, "a", 0); await fillSecs(p, 0); await sleep(1500);
+    chk("B 沒網路：過關視窗照樣出現、#winRank =「沒網路，成績等等會補上傳」", (await vis(p, "#win")) && (await p.textContent("#winRank")) === "沒網路，成績等等會補上傳", await p.textContent("#winRank"));
+    let sv = await stored(p);
+    chk("B 沒網路：save.pend=true、pts 還是存了", sv.pend === true && sv.pts["a-0"] > 0, { pend: sv.pend, pts: sv.pts });
+    await p.click("#winRank", T); await sleep(700);
+    const lt = await p.textContent("#rankList");
+    console.log("  INFO [" + TAG + "] 沒網路開排行榜：列表=" + JSON.stringify(lt) + " #rankMe=" + JSON.stringify(await p.textContent("#rankMe")));
+    chk("B 沒網路開排行榜：不當掉、列表顯示「連不上網路，等等再看看」", /連不上網路/.test(lt), lt);
+    await p.click("#rankClose", T);
+    net.mode = "ok";
+    await p.reload(); await p.waitForFunction(() => !!window.__sudoku); await sleep(1200);
+    sv = await stored(p);
+    chk("B 恢復網路後重新整理：自動補傳，pend=false、save.me 有值", sv.pend === false && sv.me && sv.me.best === sv.pts["a-0"], { pend: sv.pend, me: sv.me });
+    chk("B 補傳的請求分數 = 存檔總分、身分為測試身分", net.subs().slice(-1)[0].body.p_score === sv.pts["a-0"] && net.viol.length === 0, net.subs().slice(-1)[0].body);
+    net.mode = "abort"; await p.click("#rankBtn", T); await p.fill("#rankName", "離線名"); await p.keyboard.press("Tab"); await sleep(600);
+    chk("B 沒網路時改名：不當掉、save.name 存了、pend=true", (await stored(p)).name === "離線名" && (await stored(p)).pend === true, await stored(p));
+    net.mode = "ok"; await p.click("#rankClose", T); await p.click("#rankBtn", T); await sleep(900);
+    const last = net.subs().slice(-1)[0].body;
+    chk("B 恢復網路再開排行榜：補傳新名字、pend=false", last.p_name === "離線名" && (await stored(p)).pend === false, { last, pend: (await stored(p)).pend });
+    noViol(net, "沒網路");
+    chk("B 沒網路沒有產生 pageerror", errs.filter((x) => /PAGEERR/.test(x)).length === 0, errs);
+    await ctx.close();
+  });
+
+  await section("B 伺服器回怪東西", async () => {
+    for (const [nm, mode, bmode] of [["HTTP 500", "500", null], ["回 {}", "emptyobj", null], ["回 [null]", "nullarr", null], ["submit 回 rank 是字串", "badrank", null], ["惡意名字／超長／怪分數", "ok", "evil"]]) {
+      const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true, pts: { "a-0": 300 } } });
+      net.mode = mode; net.boardMode = bmode;
+      await p.evaluate(() => { window.__xss = 0; });
+      await guardTest(p, "怪回應 " + nm);
+      await gotoGame(p, "b", 0); await fillSecs(p, 0); await sleep(1500);
+      const wr = await p.textContent("#winRank");
+      chk("B 〔" + nm + "〕過關不當掉、#winRank 有合理字（" + wr + "）", (await vis(p, "#win")) && wr.length > 0 && !/上傳成績到排行榜…/.test(wr), wr);
+      if (mode !== "ok") chk("B 〔" + nm + "〕被當成沒網路：pend=true", (await stored(p)).pend === true, (await stored(p)).pend);
+      await p.click("#winRank", T); await sleep(900);
+      const d = await p.evaluate(() => ({ items: [...document.querySelectorAll("#rankList li")].map((li) => ({ t: li.innerText.replace(/\s+/g, " "), nm: (li.querySelector(".nm") || {}).textContent })), tags: document.querySelectorAll("#rankList img, #rankList script, #rankList b, #rankList svg").length, xss: window.__xss, me: document.getElementById("rankMe").textContent }));
+      chk("B 〔" + nm + "〕排行榜視窗開得起來、列表沒有 img/script/b 標籤、沒執行 onerror", (await vis(p, "#rank")) && d.tags === 0 && !d.xss, d);
+      if (bmode === "evil") {
+        chk("B 〔惡意〕<img…> 以純文字顯示（開頭 <img）、每個名字 ≤8 個字、零寬與方向控制字元被濾掉", d.items[0].nm.startsWith("<img") && d.items.every((x) => [...x.nm].length <= 8) && d.items.every((x) => !x.nm.includes(ZW) && !x.nm.includes(RLO)), d.items.map((x) => x.nm));
+        chk("B 〔惡意〕榜單裡混了 null、7、字串：只留物件列、不當掉（顯示 " + d.items.length + " 列、最多 5）", d.items.length >= 3 && d.items.length <= 5, d.items.length);
+        console.log("  INFO [" + TAG + "] 惡意榜單顯示：" + JSON.stringify(d.items.map((x) => x.t)));
+      }
+      noViol(net, "怪回應 " + nm);
+      chk("B 〔" + nm + "〕無 pageerror", errs.filter((x) => /PAGEERR/.test(x)).length === 0, errs);
+      await ctx.close();
+    }
+  });
+
+  await section("B 連續快速過關", async () => {
+    const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true } });
+    net.delay = 3000;   // 第一次上傳 3 秒才回來；這段時間內第二關也過了
+    await guardTest(p, "連續過關");
+    await gotoGame(p, "a", 0); await fillSecs(p, 0); await sleep(1100);
+    await p.click("#winNext", T); await sleep(150);
+    await fillSecs(p, 0); await sleep(2300);
+    const mid = await stored(p);
+    chk("B 第一次上傳（總分只含第 1 關）回來後，第二關還沒傳完：pend 仍為 true（不能被第一次的成功蓋成 false）", mid.pend === true && net.subs().length >= 1, { pend: mid.pend, subs: net.subs().length });
+    await sleep(4500);
+    const sv = await stored(p), subs = net.subs(), tot = sumPts(sv.pts);
+    console.log("  INFO [" + TAG + "] 連續過 2 關送出 [分數,關數]：" + JSON.stringify(subs.map((s) => [s.body.p_score, s.body.p_levels])) + " 最終總分 " + tot);
+    chk("B 最後一次上傳 = 最終總分、關數 2；pend=false；沒有分數相同的重複請求", subs.length >= 2 && subs.slice(-1)[0].body.p_score === tot && subs.slice(-1)[0].body.p_levels === 2 && sv.pend === false && new Set(subs.map((s) => s.body.p_score)).size === subs.length, { subs: subs.map((s) => s.body), pend: sv.pend, tot });
+    chk("B 第二關過關視窗的 #winRank 最後顯示名次（沒卡在「上傳中」）", /🏆|🥇/.test(await p.textContent("#winRank")), await p.textContent("#winRank"));
+    noViol(net, "連續過關");
+    await ctx.close();
+    for (const [nm, script, wantPend] of [["先失敗後成功", ["abort", "ok"], false], ["先成功後失敗", ["ok", "abort"], true]]) {
+      const o = await mk(browser, vp, { initObj: { seenTut: true } });
+      o.net.script = script.slice();
+      await gotoGame(o.p, "a", 0); await fillSecs(o.p, 0); await sleep(1100); await o.p.click("#winNext", T); await sleep(150); await fillSecs(o.p, 0); await sleep(2400);
+      const s = await stored(o.p);
+      chk("B 連續過 2 關〔" + nm + "〕：最後 pend=" + wantPend, s.pend === wantPend, { pend: s.pend, subs: o.net.subs().length });
+      await o.ctx.close();
+    }
+    const o = await mk(browser, vp, { initObj: { seenTut: true } });
+    await gotoGame(o.p, "a", 0); await fillSecs(o.p, 0); await sleep(1100); await o.p.evaluate(() => window.__sudoku.startLevel("a", 0)); await sleep(100); await o.p.evaluate(() => { window.__sudoku.G.secs = 230; }); await fillSecs(o.p, 0); await sleep(1800);
+    chk("B 同一關玩兩次（第二次較慢）：不出現「新紀錄」、總分沒增加", !/新紀錄/.test(await o.p.textContent("#winPts")), await o.p.textContent("#winPts"));
+    await o.ctx.close();
+  });
+
+  // ── C：盤面顏色 ──
+  await section("C 盤面兩種顏色", async () => {
+    const { ctx, p, errs } = await mk(browser, vp, { initObj: { seenTut: true } });
+    await gotoGame(p, "c", 0);
+    const es = await empties(p); const sol0 = await solOf(p, es[0]); const sol1 = await solOf(p, es[1]);
+    await uiPlace(p, es[0], sol0);
+    await uiPlace(p, es[1], wrongFor(sol1, 0));
+    await p.click("#noteBtn", T); await uiPlace(p, es[2], 1); await uiPlace(p, es[2], 2); await p.click("#noteBtn", T);
+    await p.evaluate(() => { window.__sudoku.G.sel = -1; document.querySelectorAll("#board .cell").forEach((c) => c.classList.remove("sel", "peer", "same")); });
+    await sleep(300);
+    const col = await p.evaluate((es) => {
+      const cs = (e) => getComputedStyle(e).color;
+      const cell = (i) => document.querySelector('#board .cell[data-i="' + i + '"]');
+      const given = [...document.querySelectorAll("#board .cell.given .num")].map(cs);
+      const bgW = getComputedStyle(cell(es[1]));
+      return { givenSet: [...new Set(given)], givenN: given.length, ok: cs(cell(es[0]).querySelector(".num")), bad: cs(cell(es[1]).querySelector(".num")), badShadow: bgW.boxShadow, badBg: bgW.backgroundColor, note: [...cell(es[2]).querySelectorAll(".notes .num")].map(cs), notesN: cell(es[2]).querySelectorAll(".notes .num").length, pal: [...document.querySelectorAll("#pal .pb .num")].map(cs) };
+    }, es.slice(0, 3));
+    const rgb = (s) => (s.match(/\d+/g) || []).map(Number);
+    console.log("  INFO [" + TAG + "] 顏色：題目=" + col.givenSet + " 填對=" + col.ok + " 寫錯=" + col.bad + " 紅框=" + col.badShadow + " 筆記=" + col.note[0]);
+    chk("C 題目數字（" + col.givenN + " 個、1～9 混在一起）全部同一個顏色＝深咖啡", col.givenSet.length === 1 && rgb(col.givenSet[0])[0] < 110 && rgb(col.givenSet[0])[1] < 90 && rgb(col.givenSet[0])[2] < 80, col.givenSet);
+    chk("C 自己填對的數字是藍色 rgb(31, 111, 208)", col.ok === "rgb(31, 111, 208)", col.ok);
+    chk("C 寫錯的數字是紅色（R>180、G/B<80）、格子有紅框（box-shadow 含 rgb(255, 90, 77)）", rgb(col.bad)[0] > 180 && rgb(col.bad)[1] < 80 && rgb(col.bad)[2] < 80 && col.badShadow.includes("rgb(255, 90, 77)"), { bad: col.bad, sh: col.badShadow });
+    chk("C 小筆記數字（" + col.notesN + " 個）都是灰咖啡 rgb(122, 106, 88)", col.notesN === 2 && col.note.every((c) => c === "rgb(122, 106, 88)"), col.note);
+    chk("C 題目／填對／寫錯／筆記 四種顏色彼此不同", new Set([col.givenSet[0], col.ok, col.bad, col.note[0]]).size === 4, [col.givenSet[0], col.ok, col.bad, col.note[0]]);
+    chk("C 下方 9 顆數字按鈕仍是 9 種不同顏色", col.pal.length === 9 && new Set(col.pal).size === 9, col.pal);
+    await p.evaluate(() => { const S = window.__sudoku, G = S.G; const em = []; G.grid.forEach((v, i) => { if (!v) em.push(i); }); em.slice(0, em.length - 1).forEach((i) => { G.sel = i; S.pick(G.sol[i]); }); G.sel = -1; document.querySelectorAll("#board .cell").forEach((c) => c.classList.remove("sel", "peer", "same")); });
+    await sleep(300);
+    const set = await p.evaluate(() => { const o = {}; document.querySelectorAll("#board .cell:not(.given):not(.wrong) > .v .num").forEach((n) => { o[n.textContent] = getComputedStyle(n).color; }); return o; });
+    chk("C 自己填的每一種數字（共 " + Object.keys(set).length + " 種）都是同一個藍色", Object.keys(set).length >= 8 && new Set(Object.values(set)).size === 1 && Object.values(set)[0] === "rgb(31, 111, 208)", set);
+    const wrongNow = await p.evaluate(() => document.querySelectorAll("#board .cell.wrong").length);
+    await shot(p, "7-game-colors");
+    chk("C 無 error", errs.length === 0 && wrongNow >= 0, errs);
+    await ctx.close();
+  });
+
+  // ── D：首頁新鈕、九鈕一排 ──
+  await section("D 首頁與九鈕一排", async () => {
+    const { ctx, p, errs } = await mk(browser, vp, { initObj: { seenTut: true } });
+    const h = await p.evaluate(() => {
+      const a = [...document.querySelectorAll("#home a")].find((x) => /回大廳/.test(x.textContent)); const W = innerWidth, H = innerHeight; const R = (e) => e.getBoundingClientRect();
+      const items = [["playBtn", document.getElementById("playBtn")], ["howBtn", document.getElementById("howBtn")], ["sndBtn", document.getElementById("sndBtn")], ["rankBtn", document.getElementById("rankBtn")]].concat(a ? [["回大廳", a]] : []);
+      const probs = [];
+      items.forEach(([n, e]) => { const r = R(e); if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) probs.push(n + " 超出畫面 " + JSON.stringify([r.left, r.top, r.right, r.bottom].map(Math.round))); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!(t && (t === e || e.contains(t)))) probs.push(n + " 中心被別的東西蓋住"); });
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) { const A = R(items[i][1]), B = R(items[j][1]); if (A.left < B.right - 1 && B.left < A.right - 1 && A.top < B.bottom - 1 && B.top < A.bottom - 1) probs.push(items[i][0] + " 與 " + items[j][0] + " 重疊"); }
+      const hs = items.map(([n, e]) => Math.round(R(e).height));
+      return { href: a && a.getAttribute("href"), abs: a && a.href, text: a && a.textContent.trim(), probs, minH: Math.min(...hs) };
+    });
+    chk("D 首頁有「回大廳」連結、href=index.html", h.href === "index.html" && /回大廳/.test(h.text), h);
+    const st = await p.evaluate(async (u) => (await fetch(u)).status, h.abs);
+    chk("D 「回大廳」連到的 index.html 真的存在（HTTP 200）", st === 200, st);
+    chk("D 首頁 開始玩／怎麼玩／音效／排行榜／回大廳 都在畫面內、互不重疊、沒被蓋住（最矮 " + h.minH + "px）", h.probs.length === 0, h.probs);
+    await noHScroll(p, "首頁（加了排行榜與回大廳）");
+    await shot(p, "1b-home-new");
+    await gotoGame(p, "a", 0);
+    for (const [w, hh, wantOne] of [[521, 900, true], [600, 900, true], [768, 1024, true], [520, 900, false], [375, 812, false]]) {
+      await p.setViewportSize({ width: w, height: hh }); await sleep(250);
+      const r = await p.evaluate(() => { const bs = [...document.querySelectorAll("#pal .pb")].map((b) => b.getBoundingClientRect()); return { n: bs.length, rows: new Set(bs.map((b) => Math.round(b.top))).size, right: Math.round(Math.max(...bs.map((b) => b.right))), left: Math.round(Math.min(...bs.map((b) => b.left))), W: innerWidth, minw: Math.round(Math.min(...bs.map((b) => b.width))) }; });
+      chk("D 直式 " + w + "x" + hh + "：九個數字鈕" + (wantOne ? "排成一排（1 列）且都在畫面內、每顆寬 ≥40px" : "不是一排（2 列）"), wantOne ? r.rows === 1 && r.n === 9 && r.left >= 0 && r.right <= r.W && r.minw >= 40 : r.rows === 2, r);
+    }
+    await p.setViewportSize({ width: vp.w, height: vp.h });
+    chk("D 無 error", errs.length === 0, errs);
+    await ctx.close();
+  });
+
+  // ── 版面：過關視窗（多兩行）／排行榜視窗／遊戲中（截圖）──
+  await section("版面 過關與排行榜", async () => {
+    const { ctx, p, errs, net } = await mk(browser, vp, { initObj: { seenTut: true, name: "魑魅魍魎魑魅魍魎" } });
+    net.boardMode = "wide";
+    await guardTest(p, "版面");
+    await gotoGame(p, "c", 0);
+    const es = await empties(p); await uiPlace(p, es[0], await solOf(p, es[0])); await uiPlace(p, es[1], wrongFor(await solOf(p, es[1]), 0));
+    await layout(p, "世界 c 遊戲中（有填對、寫錯）", "play"); await noHScroll(p, "遊戲中");
+    await shot(p, "7b-game");
+    await p.evaluate(() => { window.__sudoku.G.secs = 1234; });   // 20 分 34 秒：讓過關那行字最長
+    await fillSecs(p, 0); await sleep(1700);
+    const wl = await p.evaluate(() => {
+      const modal = document.getElementById("win"), card = modal.querySelector(".card"), W = innerWidth, H = innerHeight, R = (e) => e.getBoundingClientRect();
+      const ids = ["winRank", "winNext", "winAgain", "winMap"].filter((id) => { const e = document.getElementById(id); return !e.hidden && getComputedStyle(e).display !== "none"; });
+      const els = ids.map((id) => [id, document.getElementById(id)]).concat([["winPts", document.getElementById("winPts")]]);
+      const cr = R(card), probs = [];
+      if (cr.top < -0.5 || cr.left < -0.5 || cr.right > W + 0.5) probs.push("卡片上緣／左右被切 " + JSON.stringify([cr.left, cr.top, cr.right].map(Math.round)));
+      if (cr.bottom > H + 0.5) probs.push("卡片下緣超出畫面 " + Math.round(cr.bottom) + ">" + H + "（視窗可捲動：" + (modal.scrollHeight > modal.clientHeight) + "）");
+      els.forEach(([n, e]) => { const r = R(e); if (r.left < -0.5 || r.right > W + 0.5) probs.push(n + " 左右超出"); if (r.top < -0.5) probs.push(n + " 上緣被切"); if (r.bottom > H + 0.5) probs.push(n + " 下緣超出畫面 " + Math.round(r.bottom) + ">" + H); if (r.left < cr.left - 1 || r.right > cr.right + 1) probs.push(n + " 超出卡片左右"); });
+      for (let a = 0; a < els.length; a++) for (let b = a + 1; b < els.length; b++) { const A = R(els[a][1]), B = R(els[b][1]); if (A.left < B.right - 1 && B.left < A.right - 1 && A.top < B.bottom - 1 && B.top < A.bottom - 1) probs.push(els[a][0] + " 與 " + els[b][0] + " 重疊"); }
+      ids.forEach((id) => { const e = document.getElementById(id), r = R(e); if (r.bottom > H) return; const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!(t && (t === e || e.contains(t)))) probs.push(id + " 中心被別的東西蓋住"); });
+      return { probs, ids, card: [cr.top, cr.bottom].map(Math.round), scrollable: modal.scrollHeight > modal.clientHeight, pts: document.getElementById("winPts").textContent };
+    });
+    chk("版面 過關視窗（多了 #winPts／#winRank 兩行）：卡片與 " + wl.ids.join("、") + " 都在畫面內、互不重疊、沒被切（卡片上下 " + wl.card + "）", wl.probs.length === 0, wl);
+    await shot(p, "8-win-pts");
+    await p.click("#winRank", T); await sleep(700);
+    const rl = await p.evaluate(() => {
+      const modal = document.getElementById("rank"), card = modal.querySelector(".card"), W = innerWidth, H = innerHeight, R = (e) => e.getBoundingClientRect(); const probs = [];
+      modal.scrollTop = 0; const cr = R(card);
+      if (cr.top < -0.5) probs.push("排行榜卡片上緣被切（top=" + Math.round(cr.top) + "，往上捲不到）");
+      if (cr.left < -0.5 || cr.right > W + 0.5) probs.push("排行榜卡片左右超出 " + JSON.stringify([cr.left, cr.right, W].map(Math.round)));
+      const info = { cardH: Math.round(cr.height), H, scrollable: modal.scrollHeight > modal.clientHeight + 1 };
+      const items = [...document.querySelectorAll("#rankList li")];
+      items.forEach((li, i) => { if (li.scrollWidth > li.clientWidth + 1) probs.push("第 " + (i + 1) + " 列內容超出該列 " + li.scrollWidth + ">" + li.clientWidth); const lr = R(li); [...li.children].forEach((c) => { const r = R(c); if (r.right > lr.right + 1 || r.left < lr.left - 1) probs.push("第 " + (i + 1) + " 列 ." + c.className + " 超出列寬"); }); });
+      for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) { const A = R(items[a]), B = R(items[b]); if (A.top < B.bottom - 1 && B.top < A.bottom - 1) probs.push("第 " + (a + 1) + "、" + (b + 1) + " 列重疊"); }
+      modal.scrollTop = modal.scrollHeight; const cl = document.getElementById("rankClose"), closeR = R(cl);
+      if (closeR.bottom > H + 0.5 || closeR.top < -0.5) probs.push("捲到底後「好」鈕仍不在畫面內 " + JSON.stringify([closeR.top, closeR.bottom].map(Math.round)) + " H=" + H);
+      const t = document.elementFromPoint(closeR.left + closeR.width / 2, Math.min(H - 1, Math.max(0, closeR.top + closeR.height / 2)));
+      if (!(t && (t === cl || cl.contains(t)))) probs.push("捲到底後「好」鈕點不到（被別的東西蓋住）");
+      const nr = R(document.getElementById("rankName")); if (nr.right > W + 0.5 || nr.left < -0.5) probs.push("名字輸入框左右超出");
+      info.needScroll = modal.scrollTop > 0;
+      modal.scrollTop = 0;
+      return { probs, info };
+    });
+    chk("版面 排行榜視窗：卡片上緣不被切、5 列不超出列寬不重疊、可捲到底、捲到底後「好」鈕在畫面內且點得到（" + JSON.stringify(rl.info) + "）", rl.probs.length === 0, rl);
+    await shot(p, "9-rank");
+    await p.click("#rankName", T); await sleep(200);
+    const nm = await p.evaluate(() => { const r = document.getElementById("rankName").getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), H: innerHeight }; });
+    chk("版面 排行榜：點名字欄後輸入框仍在畫面內", nm.top >= 0 && nm.bottom <= nm.H, nm);
+    await p.keyboard.press("Tab");
+    await p.click("#rankClose", T); await sleep(150);
+    noViol(net, "版面");
+    chk("版面 無 error", errs.length === 0, errs);
+    await ctx.close();
+  });
+
+  chk("B 本視窗所有測試分頁（含既有測試）送出的排行榜請求，身分一律是測試身分（0 筆違規，共 " + ALLNETS.reduce((a, n) => a + n.reqs.length, 0) + " 筆請求）", ALLNETS.every((n) => n.viol.length === 0 && n.reqs.every((r) => String(r.body.p_device || "").startsWith(TEST_PRE))), ALLNETS.map((n) => n.viol).flat());
 }
 
 (async () => {

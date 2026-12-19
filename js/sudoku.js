@@ -1,5 +1,6 @@
 // 數獨小森林：畫面與玩法（出題邏輯在 sudoku-core.js）
 import { CFG, rng, makePuzzle, nextMove, unitCells, peersOf, conflictOf, boxOf } from "./sudoku-core.js?v=2";
+import * as RK from "./sudoku-rank.js?v=1";
 
 const $ = (id) => document.getElementById(id);
 const KEY = "sudokuKids.v2";
@@ -15,17 +16,30 @@ const worldOf = (id) => WORLDS.find((x) => x.id === id);
 const UNIT_NAME = { row: "橫排", col: "直行", box: "框框" };
 
 // ───── 存檔 ─────
-const DEF = { stars: {}, sound: true, speech: true, seenTut: false, cur: null };
+const DEF = { stars: {}, pts: {}, sound: true, seenTut: false, cur: null, dev: "", name: "", me: null, pend: false };
 function loadSave() {
   try {
     const o = JSON.parse(localStorage.getItem(KEY) || "{}");
     const s = Object.assign({}, DEF, o && typeof o === "object" ? o : {});
     if (!s.stars || typeof s.stars !== "object") s.stars = {};
+    // 排行榜用的分數：每關最好的一次。壞掉的值丟掉；以前玩過、只有星星沒有分數的關，補「難度分 × 星星」（沒有速度加分）
+    const pts = {};
+    const okKey = (k) => { const m = /^([abc])-(\d{1,2})$/.exec(k), w = m && worldOf(m[1]); return !!w && +m[2] < w.blanks.length; };   // 只收真的有的關卡
+    if (s.pts && typeof s.pts === "object") for (const k in s.pts) { const v = s.pts[k]; if (okKey(k) && Number.isInteger(v) && v > 0 && v <= RK.MAX_PER_LEVEL) pts[k] = v; }
+    for (const k in s.stars) { const st = s.stars[k] | 0; if (st > 0 && !pts[k] && okKey(k)) pts[k] = RK.WORLD_PTS[k[0]] * Math.min(3, st); }
+    s.pts = pts;
+    s.name = RK.cut8(typeof s.name === "string" ? s.name : "");
+    if (!RK.okId(s.dev)) s.dev = "";
+    s.me = s.me && Number.isFinite(s.me.rank) && Number.isFinite(s.me.best) && Number.isFinite(s.me.players) ? { rank: s.me.rank, best: s.me.best, players: s.me.players } : null;
+    s.pend = !!s.pend;
     return s;
-  } catch (e) { return Object.assign({}, DEF, { stars: {} }); }
+  } catch (e) { return Object.assign({}, DEF, { stars: {}, pts: {} }); }
 }
 const save = loadSave();
 function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* 無痕模式存不了就算了 */ } }
+function totalPts() { let t = 0; for (const k in save.pts) t += save.pts[k] | 0; return t; }
+function levelsDone() { let n = 0; for (const k in save.pts) if ((save.pts[k] | 0) > 0) n++; return n; }
+const fmt = (n) => Number(n || 0).toLocaleString("en-US");
 function totalStars() { let t = 0; for (const k in save.stars) t += save.stars[k] | 0; return t; }
 
 // ───── 小熊波波 ─────
@@ -75,23 +89,6 @@ const sfx = {
   hint() { [988, 1319, 1568].forEach((f, i) => tone(f, 0.18, "sine", 0.1, i * 0.06)); },
 };
 
-// ───── 念給小朋友聽（瀏覽器內建語音；沒有就安靜） ─────
-let speakT = 0;
-function speak(text) {
-  const ss = window.speechSynthesis;
-  if (!ss) return;
-  try {
-    clearTimeout(speakT); ss.cancel();
-    if (!save.speech || !text) return;
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "zh-TW"; u.rate = 0.95; u.pitch = 1.25;
-    const v = (ss.getVoices() || []).find((x) => /zh[-_]TW/i.test(x.lang));
-    if (v) u.voice = v;
-    clearTimeout(speakT);
-    speakT = setTimeout(() => { try { ss.speak(u); } catch (e) { /* 不影響玩 */ } }, 60);   // iOS：cancel 後馬上 speak 偶爾會被吃掉
-  } catch (e) { /* 語音壞掉不影響玩 */ }
-}
-
 // ───── 數字（每個數字一種顏色） ─────
 function sym(v) { v = v | 0; return '<span class="num n' + v + '">' + v + "</span>"; }
 function symName(v) { return String(v | 0); }
@@ -103,13 +100,11 @@ function say(tpl, mood, vals) {
   const bear = $("coachBear");
   bear.dataset.mood = mood || "idle";
   bear.classList.remove("hop"); void bear.offsetWidth; bear.classList.add("hop");
-  speak(tpl.replace(/\{(\d)\}/g, (m, k) => symName(vs[k])).replace(/<[^>]+>/g, ""));
 }
 
 // ───── 畫面切換 ─────
 function show(id) {
   document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("on", s.id === id));
-  if (id !== "game" && window.speechSynthesis) window.speechSynthesis.cancel();
 }
 function modal(id, on) { $(id).hidden = !on; }
 
@@ -126,13 +121,8 @@ function initHome() {
 }
 function syncToggles() {
   for (const id of ["sndBtn", "gSnd"]) $(id).setAttribute("aria-pressed", String(!!save.sound));
-  for (const id of ["spkBtn", "gSpk"]) $(id).setAttribute("aria-pressed", String(!!save.speech));
 }
 function toggleSound() { save.sound = !save.sound; persist(); syncToggles(); if (save.sound) sfx.tap(); }
-function toggleSpeech() {
-  save.speech = !save.speech; persist(); syncToggles();
-  if (save.speech) speak("好，我念給你聽！"); else if (window.speechSynthesis) window.speechSynthesis.cancel();
-}
 
 // ───── 選關 ─────
 function lvKey(wid, lv) { return wid + "-" + lv; }
@@ -171,7 +161,7 @@ $("worlds").addEventListener("click", (e) => {
 
 // ───── 一局遊戲的狀態 ─────
 // grid 只放「對的」數字；放錯的數字記在 bad（紅字留在格子裡，可以改掉或擦掉）
-const G = { world: "a", cfg: CFG[N], level: 0, sol: [], grid: [], given: [], notes: [], bad: [], mistakes: 0, hints: 0, sel: -1, hintAt: -1, noteMode: false, tut: -1, busy: false };
+const G = { world: "a", cfg: CFG[N], level: 0, sol: [], grid: [], given: [], notes: [], bad: [], mistakes: 0, hints: 0, secs: 0, sel: -1, hintAt: -1, noteMode: false, tut: -1, busy: false };
 let cellEls = [];
 let winTok = 0, tutTok = 0;   // 畫面切走後，還在等的計時器就不要再動畫面
 
@@ -180,11 +170,11 @@ function startLevel(wid, level, resume) {
   if (!w) return;
   G.world = wid; G.cfg = CFG[N]; G.level = level; G.tut = -1;
   if (resume) {
-    Object.assign(G, { sol: resume.sol, grid: resume.grid, given: resume.given, notes: resume.notes, bad: resume.bad, mistakes: resume.mistakes | 0, hints: resume.hints | 0 });
+    Object.assign(G, { sol: resume.sol, grid: resume.grid, given: resume.given, notes: resume.notes, bad: resume.bad, mistakes: resume.mistakes | 0, hints: resume.hints | 0, secs: Number.isFinite(resume.secs) && resume.secs > 0 ? Math.floor(resume.secs) : 0 });
   } else {
     const p = makePuzzle(N, w.blanks[level], rng((Date.now() ^ (Math.random() * 1e9)) >>> 0));
     G.sol = p.sol; G.grid = p.grid.slice(); G.given = p.grid.map((v) => (v ? 1 : 0)); G.notes = p.grid.map(() => 0); G.bad = p.grid.map(() => 0);
-    G.mistakes = 0; G.hints = 0;
+    G.mistakes = 0; G.hints = 0; G.secs = 0;
   }
   G.sel = -1; G.hintAt = -1; G.noteMode = false; G.busy = false;
   $("gName").textContent = w.name + " " + (level + 1);
@@ -198,7 +188,7 @@ function startLevel(wid, level, resume) {
 }
 function saveCur() {
   if (G.tut >= 0) return;
-  save.cur = { world: G.world, level: G.level, sol: G.sol, grid: G.grid, given: G.given, notes: G.notes, bad: G.bad, mistakes: G.mistakes, hints: G.hints };
+  save.cur = { world: G.world, level: G.level, sol: G.sol, grid: G.grid, given: G.given, notes: G.notes, bad: G.bad, mistakes: G.mistakes, hints: G.hints, secs: G.secs };
   persist();
 }
 function validCur(c) {
@@ -374,6 +364,8 @@ function win() {
   G.busy = true;
   const s = starsNow(), key = lvKey(G.world, G.level);
   save.stars[key] = Math.max(save.stars[key] | 0, s);
+  const w0 = worldOf(G.world), secs = G.secs, got = RK.levelPts(G.world, w0.blanks[G.level], s, secs), old = save.pts[key] | 0;
+  if (got > old) { save.pts[key] = got; save.pend = true; }
   save.cur = null; persist();
   const tok = ++winTok;
   cellEls.forEach((el, k) => { el.style.setProperty("--d", (k % G.cfg.n) * 0.05 + Math.floor(k / G.cfg.n) * 0.05 + "s"); flash(el, "spark", 1600); });
@@ -390,8 +382,14 @@ function win() {
     $("winMsg").innerHTML = msg;
     const w = worldOf(G.world);
     $("winNext").hidden = G.level + 1 >= w.blanks.length;
+    const mm = Math.floor(secs / 60), ss = secs % 60;
+    $("winPts").textContent = "用了 " + (mm ? mm + " 分 " : "") + ss + " 秒・這一關 " + fmt(got) + " 分" + (got > old && old > 0 ? "（新紀錄！）" : "") + "・總分 " + fmt(totalPts());
+    $("winRank").textContent = "🌏 上傳成績到排行榜…";
+    pushScore().then((r) => {
+      if (tok !== winTok) return;
+      $("winRank").textContent = !r ? "沒網路，成績等等會補上傳" : r.rank === 1 ? "🥇 排行第一名！（共 " + r.players + " 人）" : "🏆 排行第 " + r.rank + " 名（共 " + r.players + " 人）";
+    });
     modal("win", true);
-    speak(title + msg.replace(/<[^>]+>/g, ""));
   }, 900);
 }
 
@@ -425,6 +423,66 @@ function confetti() {
 }
 
 // ───── 教學（可看可不看；隨時可以跳過） ─────
+// ───── 排行榜（網路上所有玩家的總分；不用註冊，取個名字就能上榜） ─────
+function devId() { if (!RK.okId(save.dev)) { save.dev = RK.newId(); persist(); } return save.dev; }
+let pushing = null;
+function pushScore() {   // 送總分上去；沒網路就記著（pend），下次開遊戲或打開排行榜時補送
+  const t = totalPts(), nm = save.name;
+  if (t <= 0) return Promise.resolve(null);
+  if (pushing) return pushing.then((r) => (save.pend ? pushScore() : r));   // 等前一次送完；這段時間分數或名字又變了才再送一次
+  pushing = RK.submit(devId(), nm, t, levelsDone()).then((r) => {
+    pushing = null;
+    if (r) { save.me = r; if (totalPts() <= t && save.name === nm) save.pend = false; } else save.pend = true;
+    persist(); return r;
+  });
+  return pushing;
+}
+function meText(m) {
+  const who = save.name || "玩家";
+  return m && m.best > 0 ? who + " 現在第 " + m.rank + " 名（共 " + m.players + " 人）・總分 " + fmt(m.best) + " 分" : totalPts() > 0 ? who + " 的成績還沒傳上去，連上網路就會自動補傳" : who + " 還沒上榜，過一關就會上去喔！";
+}
+let rankRows = null, rankTok = 0;
+function renderRank(emptyMsg) {
+  const ol = $("rankList"); ol.textContent = "";
+  const add = (cls, txt, li) => { const e = document.createElement("span"); e.className = cls; e.textContent = txt; li.appendChild(e); };
+  if (!rankRows || !rankRows.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = emptyMsg || "還沒有人上榜，快來當第一名！"; ol.appendChild(li); return; }
+  rankRows.forEach((r, i) => {
+    const li = document.createElement("li"); if (r.is_me) li.className = "me";
+    add("md", ["🥇", "🥈", "🥉"][i] || String(i + 1), li); add("nm", r.name || "玩家", li); add("sc", fmt(r.score), li); add("lvn", r.levels + " 關", li);
+    ol.appendChild(li);
+  });
+}
+async function loadRank() {
+  const tok = ++rankTok;
+  if (save.pend || (totalPts() > 0 && !save.me)) await pushScore();
+  const rows = await RK.board(devId());
+  if (tok !== rankTok) return;
+  if (rows) { rankRows = rows; renderRank(); } else { rankRows = null; renderRank("連不上網路，等等再看看"); }
+  if (totalPts() > 0) {
+    const m = await RK.me(devId());
+    if (tok !== rankTok) return;
+    if (m) { save.me = m; persist(); }
+    if (m !== null) $("rankMe").textContent = meText(m || null);
+  }
+}
+function openRank() {
+  $("rankName").value = save.name;
+  renderRank("讀取中…");
+  $("rankMe").textContent = meText(save.me);
+  modal("rank", true);
+  loadRank();
+}
+function closeRank() { rankTok++; modal("rank", false); }
+function renameMe() {   // 改完名字（離開輸入框）才送出，不要每打一個字就送一次
+  const v = RK.cut8($("rankName").value);
+  $("rankName").value = v;
+  if (v === save.name) return;
+  save.name = v; save.pend = totalPts() > 0; persist();
+  $("rankMe").textContent = meText(save.me);
+  if (rankRows) { rankRows.forEach((r) => { if (r.is_me) r.name = v || "玩家"; }); renderRank(); }
+  if (!$("rank").hidden) loadRank();
+}
+
 const TUT_SOL = "534678912672195348198342567859761423426853791713924856961537284287419635345286179".split("").map(Number);
 const TUT_BLANK = [8, 72, 40];
 const TUT = [
@@ -495,8 +553,6 @@ $("askNo").addEventListener("click", () => { modal("ask", false); save.seenTut =
 $("howBtn").addEventListener("click", () => { ac(); sfx.tap(); startTutorial(); });
 $("sndBtn").addEventListener("click", toggleSound);
 $("gSnd").addEventListener("click", toggleSound);
-$("spkBtn").addEventListener("click", toggleSpeech);
-$("gSpk").addEventListener("click", toggleSpeech);
 $("mapBack").addEventListener("click", () => { sfx.tap(); show("home"); });
 $("resumeBtn").addEventListener("click", () => { sfx.tap(); const c = save.cur; if (validCur(c)) startLevel(c.world, c.level, c); else { save.cur = null; persist(); openMap(); } });
 $("gBack").addEventListener("click", () => { sfx.tap(); if (G.tut >= 0) endTutorial(); else openMap(); });
@@ -506,10 +562,16 @@ $("eraseBtn").addEventListener("click", erase);
 $("winAgain").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.world, G.level); });
 $("winNext").addEventListener("click", () => { modal("win", false); sfx.tap(); startLevel(G.world, G.level + 1); });
 $("winMap").addEventListener("click", () => { modal("win", false); sfx.tap(); openMap(); });
+$("winRank").addEventListener("click", () => { sfx.tap(); openRank(); });
+$("rankBtn").addEventListener("click", () => { ac(); sfx.tap(); openRank(); });
+$("rankClose").addEventListener("click", () => { sfx.tap(); closeRank(); });
+$("rankName").addEventListener("change", renameMe);
+$("rankName").addEventListener("blur", renameMe);
+$("rankName").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") e.target.blur(); });
 
 // 鍵盤（電腦上玩）：數字鍵填數字、方向鍵移動、Backspace 擦掉
 addEventListener("keydown", (e) => {
-  if (!$("game").classList.contains("on") || !$("win").hidden) return;
+  if (!$("game").classList.contains("on") || !$("win").hidden || !$("rank").hidden) return;
   if (/^[1-9]$/.test(e.key)) { pick(+e.key); return; }
   if ((e.key === "Backspace" || e.key === "Delete") && G.tut < 0) { e.preventDefault(); erase(); return; }
   const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
@@ -521,8 +583,10 @@ addEventListener("keydown", (e) => {
 });
 
 if (!validCur(save.cur)) save.cur = null;
-document.addEventListener("visibilitychange", () => { if (document.hidden && window.speechSynthesis) { clearTimeout(speakT); window.speechSynthesis.cancel(); } });
 initHome();
+// 這一關玩了幾秒（只算真的在玩的時間：畫面切走、教學、過關動畫都不算）
+setInterval(() => { if ($("game").classList.contains("on") && !document.hidden && !G.busy && G.tut < 0 && $("win").hidden && $("rank").hidden && $("ask").hidden && G.secs < 86400) G.secs++; }, 1000);
+if (save.pend && totalPts() > 0) pushScore();   // 上次沒傳成功的成績，開遊戲時補傳
 
 // 測試用（線上不影響）
-window.__sudoku = { G, save, TUT, WORLDS, startLevel, startTutorial, hint, pick, erase };
+window.__sudoku = { G, save, TUT, WORLDS, startLevel, startTutorial, hint, pick, erase, RK, totalPts, pushScore, openRank };

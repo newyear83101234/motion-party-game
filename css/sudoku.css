@@ -1,7 +1,7 @@
 /* 數獨小森林：木頭積木玩具盒的感覺（奶油色紙底、厚厚會按下去的積木、巧克力色的字） */
 @font-face {
   font-family: "Huninn Sudoku";
-  src: url("../fonts/huninn-sudoku.woff2") format("woff2");
+  src: url("../fonts/huninn-sudoku.woff2?v=2") format("woff2");
   font-display: swap;
 }
 :root {
@@ -55,6 +55,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   box-shadow: 0 3px 0 #e3cfa6; position: relative; }
 .chip::before { content: ""; position: absolute; left: 12px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
   background: #e9dcc0; box-shadow: inset 0 0 0 4px #fff, 0 0 0 2px #e9dcc0; }
+.chip.link { display: inline-flex; align-items: center; padding: 0 18px; text-decoration: none; color: var(--ink); }
+.chip.link::before { display: none; }
 .chip[aria-pressed="true"] { color: var(--ink); }
 .chip[aria-pressed="true"]::before { background: var(--mint); box-shadow: inset 0 0 0 4px #fff, 0 0 0 2px var(--mint); }
 .ic { width: 48px; height: 48px; border-radius: 16px; background: #fff; box-shadow: 0 4px 0 #e3cfa6; display: grid; place-items: center; flex: none; }
@@ -187,6 +189,10 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 @keyframes pop { from { transform: scale(0) rotate(-25deg); } }
 .emo { font-family: var(--emoji); }
 .num { font-weight: 400; }
+/* 盤面上的數字只用兩種顏色（題目＝深咖啡、自己填的＝藍），整盤才不會花；九種顏色留給下面的數字按鈕、首頁和教學對話 */
+.cell .num { color: var(--ink); }
+.cell:not(.given):not(.wrong) .num { color: #1f6fd0; }
+.cell .notes .num, .cell:not(.given):not(.wrong) .notes .num { color: #7a6a58; }
 .n1 { color: #e2533d; } .n2 { color: #e98a17; } .n3 { color: #c6a100; } .n4 { color: #3fae5a; } .n5 { color: #1fa7a0; }
 .n6 { color: #2f8fde; } .n7 { color: #6a6ae0; } .n8 { color: #b455c9; } .n9 { color: #e0508f; }
 .notes { position: absolute; inset: 8%; display: grid; grid-template-columns: repeat(var(--nc), 1fr); align-content: center; justify-items: center;
@@ -211,6 +217,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .pb.done em { display: none; }
 .pal.n9 .pb { font-size: clamp(18px, 6vmin, 36px); }
 @media (max-width: 520px) { .pal.n9 { --pn: 5 !important; grid-template-columns: repeat(5, minmax(0, 60px)); } }
+/* 直的拿、畫面夠寬（平板直式）：九個數字排成一排，把高度讓給盤面 */
+@media (orientation: portrait) and (min-width: 521px) { .pal.n9 { --pn: 9 !important; grid-template-columns: repeat(9, minmax(0, 68px)); } }
 .tools { display: flex; gap: 10px; justify-content: center; }
 @media (max-width: 400px) { .tools { gap: 6px; } .tool { padding: 0 9px; font-size: 17px; gap: 5px; } }
 .tool { min-height: 52px; padding: 0 16px; white-space: nowrap; border-radius: 18px; background: #fff; font-size: 18px; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 0 #e3cfa6; }
@@ -293,4 +301,46 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 
 @media (prefers-reduced-motion: reduce) {
   .bear.big, .bear.mid, .floaters span, .lv.next { animation: none; }
+}
+
+/* 排行榜 */
+.card .sub { margin: 0 0 12px; font-size: 16px; color: var(--ink2); }
+.rank { list-style: none; margin: 0 auto 12px; padding: 0; width: min(100%, 400px); display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.rank li { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 16px; padding: 10px 14px; font-size: 18px; box-shadow: 0 3px 0 #e3cfa6; }
+.rank li.me { background: #fff3c4; box-shadow: 0 3px 0 #e8c95a, inset 0 0 0 2px var(--sun); }
+.rank .md { width: 30px; text-align: center; font-size: 20px; flex: none; }
+.rank .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.rank .sc { color: var(--coral-d); font-size: 20px; flex: none; }
+.rank .lvn { font-size: 13px; color: var(--ink2); width: 44px; text-align: right; flex: none; }
+.rank .empty { justify-content: center; color: var(--ink2); }
+.namebox { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 17px; margin: 4px 0 12px; }
+.namebox input { width: 11em; max-width: 60%; min-height: 46px; padding: 0 14px; border: 2px solid #e3cfa6; border-radius: 14px; background: #fff; font: inherit; color: var(--ink); text-align: center; }
+.namebox input:focus { outline: none; border-color: var(--sky); }
+.card .tip { font-size: 14px; line-height: 1.6; margin: 0 0 16px; }
+.card .pts { margin: -8px 0 8px; font-size: 16px; color: var(--ink); }
+.rankmsg { display: inline-block; margin: 0 0 16px; padding: 8px 16px; border-radius: 999px; background: #fff3c4; color: var(--ink); font-size: 16px; min-height: 40px; }
+.rankmsg:empty { display: none; }
+
+/* 視窗裡的卡片不可以被內容撐得比螢幕寬 */
+.modal { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.modal > .card { min-width: 0; max-width: 100%; }
+.rank li { min-width: 0; }
+.card .tip, .card .pts { overflow-wrap: anywhere; }
+/* 手機橫著拿（畫面很矮）：視窗壓扁，按鈕不用捲就按得到 */
+@media (orientation: landscape) and (max-height: 480px) {
+  .modal { padding: 8px 20px; }
+  .card, .card.wide { margin-top: 0; padding: 12px 18px 14px; border-radius: 22px; }
+  .card .bear.mid { display: none; }
+  .card h2 { font-size: 22px; margin: 2px 0 4px; }
+  .card p { font-size: 15px; line-height: 1.4; margin-bottom: 8px; }
+  .card .pts { margin: 0 0 6px; font-size: 14px; }
+  .rankmsg { margin-bottom: 8px; padding: 4px 14px; min-height: 32px; font-size: 14px; }
+  .card .row .btn { min-height: 46px; font-size: 17px; }
+  .card .tip { display: none; }
+  .card .sub { margin-bottom: 6px; font-size: 14px; }
+  .rank { gap: 4px; margin-bottom: 6px; }
+  .rank li { padding: 4px 12px; font-size: 15px; box-shadow: none; }
+  .rank .md, .rank .sc { font-size: 16px; }
+  .namebox { margin: 2px 0 8px; font-size: 15px; }
+  .namebox input { min-height: 38px; }
 }
