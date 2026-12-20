@@ -4,7 +4,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://*.trycloudflare.com ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script src="link.js"></script>
-<link rel="icon" href="bell.svg"><link rel="stylesheet" href="ui.css?v=family3"><script defer src="phone.js?v=family3"></script></head>
+<link rel="icon" href="bell.svg"><link rel="stylesheet" href="ui.css?v=tw-direct1"><script defer src="phone.js?v=tw-direct1"></script></head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg">
 <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" rx="3" width="13" height="14" fill="currentColor" stroke="none"/><path d="M17 9l4-2.5q1-.6 1 .8v9.4q0 1.4-1 .8L17 15Z" fill="currentColor" stroke="none"/></symbol>
@@ -26,7 +26,7 @@
 <div id="scene">
 <img id="portrait" src="santa.png" alt="北極小屋裡，聖誕老公公微笑著替禮盒繫上蝴蝶結">
 <video id="idle" muted playsinline loop preload="auto" src="idle.mp4"></video>
-<video id="greeting" playsinline muted preload="auto" src="hello.mp4"></video>
+<video id="greeting" playsinline muted preload="auto" src="hello.mp4?v=tw1"></video>
 <video id="talk" muted playsinline loop preload="auto" src="talk.mp4"></video>
 
 </div><div id="flakes" aria-hidden="true"></div></div>
@@ -78,14 +78,14 @@
 </dialog>
 <dialog id="pair"><button class="x" aria-label="關閉">×</button>
 <h2>連上家裡的筆電</h2>
-<p>這是公開試聽頁。請用手機相機掃描筆電上的條碼，或打開筆電給你的配對網址。兩邊數字相同時，在筆電按「允許」。</p>
+<p>這是公開試聽頁。請開啟家長的直撥網址，或用手機相機掃描筆電條碼。</p>
 <form id="join"><label for="invitationField">也可以在此貼上筆電提供的網址</label>
 <input id="invitationField" type="text" style="-webkit-text-security:disc" maxlength="420" placeholder="貼上完整連結" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="off" required>
-<p id="badLink" role="alert" hidden>請用筆電視窗裡的「複製配對網址」或「複製手機連結」。</p>
+<p id="badLink" role="alert" hidden>請用筆電視窗裡的「複製直撥網址」或「複製掃碼連結」。</p>
 <button class="action">使用這個連結</button></form></dialog>
 <dialog id="parent"><form method="dialog"><button class="x" aria-label="關閉">×</button><h2>陪孩子打給北極</h2>
-<p>這是人工智慧扮演的聖誕老公公。請大人陪著玩，別說全名、住址或學校。老公公會聽願望，禮物留給家人決定。</p>
-<p>可掃描筆電條碼或開啟專屬連結。使用配對網址時，核對兩邊數字一致再按允許。筆電請保持開機並連網。手機可用行動網路或不同的無線網路。按「打視訊電話」後允許鏡頭和麥克風，就可以直接說話。停一下，老公公就會回答。孩子說話時也能試著打斷他。</p>
+<p>老公公的台灣國語聲音由人工智慧合成。請大人陪著玩，別說全名、住址或學校。老公公會聽願望，禮物留給家人決定。</p>
+<p>打開專屬直撥網址就能開始，拿到網址的人都能打。也可掃筆電條碼。只有使用配對網址才需要核對數字。筆電請保持開機並連網。手機可用行動網路或不同的無線網路。按「打視訊電話」後允許鏡頭和麥克風，就可以直接說話。停一下，老公公就會回答。孩子說話時也能試著打斷他。</p>
 <p>請勿公開通話連結。無法直接連上筆電時，聲音和文字會加密後經網路轉送到筆電。工具不會存下通話。自拍小窗可拖曳，只有自己看得到，老公公看不到孩子。選「只用語音」就不開鏡頭。「家長代打」一開始不開鏡頭也不收音。掛斷就關閉收音、鏡頭和連線。</p>
 <p>點老公公的畫面可收起或顯示按鈕。按「更多」可以開字幕或由家長代打。按下方紅色叉叉就會掛斷。每通最多 10 分鐘。若回覆讓孩子不舒服，請直接掛斷。</p>
 <button class="action">準備好了</button></form></dialog>

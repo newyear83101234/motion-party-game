@@ -2,8 +2,8 @@
 const $=s=>document.getElementById(s), app=$('app'), videos=['idle','greeting','talk'];
 let id=0, dc, camera, mic, ctx, node, src, stream, interval, answerTimer, keepAlive;
 let live=false, enabled=false, mode='home', latest='', pending=[], playing=false, finished=false, leave=false, packet, t0=0, task=0, camVersion=0;
-const greeting='小朋友你好呀！我正在綁蝴蝶結呢。你想許什麼願呀？';
-const hello=fetch('hello.wav').then(r=>r.arrayBuffer()).catch(()=>null);
+const greeting='哈囉，小朋友！我在幫禮物綁蝴蝶結喔。你有沒有想許的願望呀？';
+const hello=fetch('hello.wav?v=tw1').then(r=>r.arrayBuffer()).catch(()=>null);
 const isOpen=()=>dc?.readyState==='open';
 function send(type,extra={}){
   if(isOpen())dc.send(JSON.stringify({type,...extra}));
@@ -254,7 +254,7 @@ async function enableMic(withVideo=false){
       else notify('鏡頭沒開，改用語音通話')
     }
     mic=new MediaStream(s.getAudioTracks());
-    await ctx.resume();
+    if(ctx.state!=='running')await Promise.race([ctx.resume(),delay(1500)]);
     if(!valid(n))return;
     if(!ctx.audioWorklet)throw Error();
     if(!ctx.loaded){
@@ -348,7 +348,7 @@ function bells(){
     o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.68)
   })
 }
-async function start(kind){
+async function start(kind,auto=false){
   if(live)return;
   if(!invitation){if(server)requestApproval();else $('pair').showModal();return}
   if(!window.isSecureContext){$('sub').textContent='請用手機瀏覽器打開家長提供的完整連結。';return}
@@ -356,10 +356,21 @@ async function start(kind){
   status('正在撥給老公公…',true);say('');ready();clip('idle');
   try{
     ctx=new (window.AudioContext||window.webkitAudioContext)();createOutput();
-    await ctx.resume();
+    // Mobile browsers can require a tap before opening the audio route.
+    if(auto){
+      await Promise.race([ctx.resume().catch(()=>{}),delay(450)]);
+      if(!valid(n))return;
+      if(ctx.state!=='running'||document.hidden){
+        end('點一下綠色按鈕，就可以和老公公說話。');
+        $('dial').lastElementChild.textContent='點一下接通';
+        return
+      }
+    }else await Promise.race([ctx.resume(),delay(1500)]);
     if(!valid(n))return;
+    if(ctx.state!=='running'){end('請用手機預設瀏覽器開啟，輕點綠色按鈕。');return}
     if(kind!=='text')await enableMic(kind==='video');
     if(!valid(n))return;
+    if(ctx.state!=='running'){end('尚未啟用聲音，請再點一下接通。');return}
     const started=performance.now(),ch=dc=new FamilyCall();
     bells();ring=setInterval(bells,3300);
     ch.onmessage=receive;
@@ -388,8 +399,8 @@ async function start(kind){
 function refreshInvite(){
   $('voice').hidden=!invitation;
   $('quiet').textContent=invitation?'家長代打':'試聽老公公的問候';
-  $('dial').lastElementChild.textContent=invitation?'打視訊電話':server?'連上筆電':'連上家裡的筆電';
-  $('sub').textContent=invitation?'開啟麥克風和鏡頭，自拍只在手機顯示':server?'在筆電確認數字，就能開始聊天':'請用手機相機掃筆電條碼，或點開配對網址'
+  $('dial').lastElementChild.textContent=invitation||directEntry?'打視訊電話':server?'連上筆電':'連上家裡的筆電';
+  $('sub').textContent=invitation||directEntry?'開啟麥克風和鏡頭，自拍只在手機顯示':server?'在筆電確認數字，就能開始聊天':'請用手機相機掃筆電條碼，或點開配對網址'
 }
 async function demo(){
   if(live)return;
@@ -417,25 +428,32 @@ function pairingServer(from){
   return ''
 }
 const consent=$('confirmPhone');
-let server=pairingServer(new URL(location.href)),asking;
+const directEntry=location.pathname==='/dial' && self===top &&
+  ((location.protocol==='https:' && /^[a-z0-9-]{3,120}\.trycloudflare\.com$/.test(location.hostname)) ||
+  (location.protocol==='http:' && location.hostname==='127.0.0.1'));
+let server=directEntry?location.origin.replace(/^http/,'ws'):pairingServer(new URL(location.href)),asking;
 function cancelRequest(){
   const r=asking;asking=null;
+  if(directEntry){$('dial').disabled=false;$('quiet').hidden=false;if(!invitation)refreshInvite()}
   if(r){
     clearTimeout(r.timer);
     if(r.ws){r.ws.onclose=r.ws.onerror=r.ws.onmessage=r.ws.onopen=null;r.ws.close()}
   }
 }
 function showProblem(message){
-  cancelRequest();
-  $('requestTitle').textContent='還沒配對成功';
+  cancelRequest();if(!consent.open)consent.showModal();
+  $('requestTitle').textContent=directEntry?'還沒接通':'還沒配對成功';
+  $('requestAgain').textContent=directEntry?'再撥一次':'重新配對';
   $('digits').hidden=true;$('requestNote').textContent=message;
   $('requestAgain').hidden=false
 }
 async function requestApproval(){
   if(!server||live||invitation||asking)return;
+  if(directEntry&&document.hidden)return;
   const r=asking={server};
-  const failed=()=>{if(asking===r)showProblem('請確認筆電仍開著，並使用這次啟動的網址。也可以直接用手機相機掃筆電的條碼。')};
-  if(!consent.open)consent.showModal();
+  const failed=()=>{if(asking===r)showProblem(directEntry?'請確認直撥功能有開啟、沒有其他人通話，且是這次開機的網址。':'請確認筆電仍開著，並使用這次啟動的網址。也可以直接用手機相機掃筆電的條碼。')};
+  if(!directEntry&&!consent.open)consent.showModal();
+  if(directEntry){$('dial').disabled=true;$('quiet').hidden=true;$('dial').lastElementChild.textContent='正在接通…';$('sub').textContent='即將開啟麥克風，自拍畫面只留在手機。'}
   $('requestTitle').textContent='正在連上筆電…';
   $('digits').hidden=true;$('requestAgain').hidden=true;
   $('requestNote').textContent='請讓家長端保持開啟。';
@@ -447,13 +465,14 @@ async function requestApproval(){
     const digest=await subtle.digest('SHA-256',pub);
     const digits=String(new DataView(digest).getUint32(0)%100000000).padStart(8,'0');
     if(asking!==r)return;
-    const ws=r.ws=new WebSocket(r.server+'/approve');
+    const ws=r.ws=new WebSocket(r.server+(directEntry?'/approve?dial=1':'/approve'));
     ws.binaryType='arraybuffer';
     ws.onopen=()=>ws.send(pub);
     ws.onerror=ws.onclose=failed;
     ws.onmessage=async e=>{
       if(asking!==r)return;
-      if(e.data==='waiting'){
+      if(directEntry&&e.data==='direct'){r.waiting=true;return}
+      if(!directEntry&&e.data==='waiting'){
         r.waiting=true;
         clearTimeout(r.timer);r.timer=setTimeout(failed,106000);
         $('requestTitle').textContent='請在筆電確認';
@@ -471,8 +490,13 @@ async function requestApproval(){
         const raw=new Uint8Array(await subtle.decrypt({name:'RSA-OAEP'},keys.privateKey,e.data));
         if(asking!==r)return;
         if(raw.length!==32){failed();return}
-        invitation={url:r.server+'/call?paired=1',raw};
+        const handle=Array.from(new Uint8Array(digest,0,16),x=>x.toString(16).padStart(2,'0')).join('');
+        invitation={url:r.server+(directEntry?'/call?device='+handle:'/call?paired=1'),raw};
         cancelRequest();consent.close();refreshInvite();
+        if(directEntry){
+          if(!document.hidden)start('video',true);
+          return
+        }
         $('label').textContent='已配對・北極禮物工作坊';
         $('dial').focus()
       }catch{failed()}
@@ -491,6 +515,9 @@ $('join').onsubmit=e=>{
   let selected=null,route='';
   try{
     const from=new URL($('invitationField').value.trim());
+    if(from.pathname==='/dial'&&from.protocol==='https:'&&pairingServer(from)&&from.hostname.endsWith('.trycloudflare.com')){
+      location.assign(from.origin+'/dial');return
+    }
     selected=readInvitation(from);route=pairingServer(from)
   }catch{}
   if(!selected&&!route){
@@ -505,4 +532,9 @@ $('dial').onclick=()=>start('video');
 $('voice').onclick=()=>start('audio');
 $('quiet').onclick=()=>invitation?start('text'):demo();
 refreshInvite();
-if(server&&!invitation&&self===top)requestApproval();
+if(server&&!invitation&&self===top){
+  if(directEntry&&document.hidden){
+    const visible=()=>{if(!document.hidden){document.removeEventListener('visibilitychange',visible);requestApproval()}};
+    document.addEventListener('visibilitychange',visible)
+  }else requestApproval()
+}
