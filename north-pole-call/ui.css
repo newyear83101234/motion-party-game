@@ -100,3 +100,8 @@ dialog{position:fixed;padding:28px 24px;border:0;border-radius:28px;color:#273c3
  #app[data-mode=call] #call{gap:5px}
  #pip{width:15vw}
 }
+#confirmPhone{text-align:center}
+#confirmPhone h2{margin:10px 0 14px}
+#digits{display:block;color:#075f45;background:#e1f1e8;font-size:clamp(25px,8vw,34px);letter-spacing:.06em;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums;border-radius:14px;padding:12px 0}
+#requestNote{margin:15px 0 10px;white-space:pre-line}
+#requestAgain{margin-top:12px}

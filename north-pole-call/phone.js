@@ -191,7 +191,7 @@ function end(reason){
   $('label').textContent=reason?'北極・禮物工作坊':'通話已結束';
   $('sub').textContent=reason||'謝謝你來聊天，聖誕快樂！';
   $('dial').lastElementChild.textContent=reason?'重新撥號':'再打一次';
-  if(!invitation)refreshInvite()
+  if(!invitation){refreshInvite();if(reason)$('sub').textContent=reason}
 }
 $('hang').onclick=()=>end();
 $('help').onclick=()=>$('parent').showModal();
@@ -350,7 +350,7 @@ function bells(){
 }
 async function start(kind){
   if(live)return;
-  if(!invitation){$('pair').showModal();return}
+  if(!invitation){if(server)requestApproval();else $('pair').showModal();return}
   if(!window.isSecureContext){$('sub').textContent='請用手機瀏覽器打開家長提供的完整連結。';return}
   const n=++id;live=true;mode='opening';app.dataset.mode='call';$('duration').textContent='撥號中…';
   status('正在撥給老公公…',true);say('');ready();clip('idle');
@@ -388,8 +388,8 @@ async function start(kind){
 function refreshInvite(){
   $('voice').hidden=!invitation;
   $('quiet').textContent=invitation?'家長代打':'試聽老公公的問候';
-  $('dial').lastElementChild.textContent='打視訊電話';
-  $('sub').textContent=invitation?'開啟麥克風和鏡頭，自拍只在手機顯示':'先聽聽我的聲音，再請家長幫忙撥號吧！'
+  $('dial').lastElementChild.textContent=invitation?'打視訊電話':server?'連上筆電':'連上家裡的筆電';
+  $('sub').textContent=invitation?'開啟麥克風和鏡頭，自拍只在手機顯示':server?'在筆電確認數字，就能開始聊天':'請用手機相機掃筆電條碼，或點開配對網址'
 }
 async function demo(){
   if(live)return;
@@ -407,17 +407,102 @@ async function demo(){
     clip('greeting',true);stream.start()
   }catch{if(n===id){end();$('sub').textContent='暫時無法試聽，請重新開啟網頁。'}}
 }
+// The pairing address identifies only the laptop. A parent must approve this browser.
+function pairingServer(from){
+  const slug=from.searchParams.get('home');
+  if(from.protocol==='http:'&&from.origin===location.origin&&from.hostname==='127.0.0.1'&&slug==='local')return 'ws://'+from.host;
+  if(from.protocol!=='https:'||from.username||from.password||from.port)return '';
+  if(/^[a-z0-9-]{3,120}\.trycloudflare\.com$/.test(from.hostname))return 'wss://'+from.hostname;
+  if(from.origin===location.origin&&from.pathname===location.pathname&&slug&&/^[a-z0-9-]{3,120}$/.test(slug))return 'wss://'+slug+'.trycloudflare.com';
+  return ''
+}
+const consent=$('confirmPhone');
+let server=pairingServer(new URL(location.href)),asking;
+function cancelRequest(){
+  const r=asking;asking=null;
+  if(r){
+    clearTimeout(r.timer);
+    if(r.ws){r.ws.onclose=r.ws.onerror=r.ws.onmessage=r.ws.onopen=null;r.ws.close()}
+  }
+}
+function showProblem(message){
+  cancelRequest();
+  $('requestTitle').textContent='還沒配對成功';
+  $('digits').hidden=true;$('requestNote').textContent=message;
+  $('requestAgain').hidden=false
+}
+async function requestApproval(){
+  if(!server||live||invitation||asking)return;
+  const r=asking={server};
+  const failed=()=>{if(asking===r)showProblem('請確認筆電仍開著，並使用這次啟動的網址。也可以直接用手機相機掃筆電的條碼。')};
+  if(!consent.open)consent.showModal();
+  $('requestTitle').textContent='正在連上筆電…';
+  $('digits').hidden=true;$('requestAgain').hidden=true;
+  $('requestNote').textContent='請讓家長端保持開啟。';
+  r.timer=setTimeout(failed,18000);
+  try{
+    const subtle=crypto.subtle;
+    const keys=await subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},false,['encrypt','decrypt']);
+    const pub=await subtle.exportKey('spki',keys.publicKey);
+    const digest=await subtle.digest('SHA-256',pub);
+    const digits=String(new DataView(digest).getUint32(0)%100000000).padStart(8,'0');
+    if(asking!==r)return;
+    const ws=r.ws=new WebSocket(r.server+'/approve');
+    ws.binaryType='arraybuffer';
+    ws.onopen=()=>ws.send(pub);
+    ws.onerror=ws.onclose=failed;
+    ws.onmessage=async e=>{
+      if(asking!==r)return;
+      if(e.data==='waiting'){
+        r.waiting=true;
+        clearTimeout(r.timer);r.timer=setTimeout(failed,106000);
+        $('requestTitle').textContent='請在筆電確認';
+        $('digits').textContent=digits.slice(0,4)+'  '+digits.slice(4);
+        $('digits').hidden=false;
+        $('requestNote').textContent='兩邊數字一樣，就在筆電按\n「數字相同，允許」。\n不用輸入數字，請保持此頁開啟。';
+        return
+      }
+      if(e.data==='denied'||e.data==='expired'){
+        showProblem(e.data==='expired'?'等候已逾時，請重新配對。':'筆電沒有允許這次連線。請確認兩邊數字後重試。');return
+      }
+      if(!r.waiting||!(e.data instanceof ArrayBuffer)||e.data.byteLength!==256){failed();return}
+      ws.onclose=ws.onmessage=ws.onerror=null;
+      try{
+        const raw=new Uint8Array(await subtle.decrypt({name:'RSA-OAEP'},keys.privateKey,e.data));
+        if(asking!==r)return;
+        if(raw.length!==32){failed();return}
+        invitation={url:r.server+'/call?paired=1',raw};
+        cancelRequest();consent.close();refreshInvite();
+        $('label').textContent='已配對・北極禮物工作坊';
+        $('dial').focus()
+      }catch{failed()}
+    }
+  }catch{failed()}
+}
+consent.querySelector('.x').onclick=()=>consent.close();
+consent.onclose=cancelRequest;
+$('requestAgain').onclick=requestApproval;
+window.addEventListener('pagehide',()=>{cancelRequest();consent.close()});
+window.addEventListener('hashchange',()=>{cancelRequest();consent.close()});
 $('pair').querySelector('.x').onclick=()=>$('pair').close();
 $('pair').onclose=()=>{$('invitationField').value='';$('badLink').hidden=true};
 $('join').onsubmit=e=>{
   e.preventDefault();
-  let selected=null;
-  try{selected=readInvitation(new URL($('invitationField').value.trim()))}catch{}
+  let selected=null,route='';
+  try{
+    const from=new URL($('invitationField').value.trim());
+    selected=readInvitation(from);route=pairingServer(from)
+  }catch{}
+  if(!selected&&!route){
+    $('badLink').textContent='請改用筆電提供的完整網址，或用相機掃筆電上的條碼。';
+    $('badLink').hidden=false;$('invitationField').select();return
+  }
   $('invitationField').value='';
-  if(!selected){$('badLink').hidden=false;return}
-  invitation=selected;$('pair').close();refreshInvite()
+  invitation=selected;server=route;$('pair').close();refreshInvite();
+  if(!invitation)requestApproval()
 };
 $('dial').onclick=()=>start('video');
 $('voice').onclick=()=>start('audio');
 $('quiet').onclick=()=>invitation?start('text'):demo();
 refreshInvite();
+if(server&&!invitation&&self===top)requestApproval();
