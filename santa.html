@@ -203,8 +203,8 @@ const ASSET = 'IMAGE/santa/';
 const V = '1';
 
 // ---------- 設定與紀錄 ----------
-const DEF = { pin: '', kids: [{ name: '', age: '', good: '', improve: '', hint: '' }], extra: '', avoid: '', mode: 'ai', min: 5, voice: 'cedar', cam: '1', url: '', pass: '' };
-function loadCfg() { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem('santa_cfg') || '{}')); } catch (e) { return Object.assign({}, DEF); } }
+const DEF = { pin: '', kids: [{ name: '', age: '', good: '', improve: '', hint: '' }], extra: '', avoid: '', mode: 'ai', min: 5, voice: 'cedar', cam: '1', url: 'https://vtfkmvnksnzxrlpmhidv.supabase.co/functions/v1/santa-token', pass: '' };
+function loadCfg() { try { const c = Object.assign({}, DEF, JSON.parse(localStorage.getItem('santa_cfg') || '{}')); if (!String(c.url || '').trim()) c.url = DEF.url; return c; } catch (e) { return Object.assign({}, DEF); } }
 function saveCfg() { localStorage.setItem('santa_cfg', JSON.stringify(cfg)); }
 function loadLogs() { try { return JSON.parse(localStorage.getItem('santa_log') || '[]'); } catch (e) { return []; } }
 let cfg = loadCfg();
@@ -327,7 +327,7 @@ async function getMedia() {
 async function placeCall(incoming) {
   if (st && !st.ended) return;
   audio();
-  const mode = cfg.mode === 'ai' && cfg.url.trim() ? 'ai' : 'script';
+  const mode = cfg.mode === 'ai' && cfg.url.trim() && cfg.pass ? 'ai' : 'script';
   st = newCall(mode);
   const me = st;
   if (!incoming) { show('dial'); startRing('out'); }
