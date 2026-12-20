@@ -1,5 +1,5 @@
 'use strict';
-const $=s=>document.getElementById(s), app=$('app'), videos=['idle','greeting','talk','gift'];
+const $=s=>document.getElementById(s), app=$('app'), videos=['idle','greeting','talk'];
 let id=0, dc, camera, mic, ctx, node, src, stream, interval, answerTimer, keepAlive;
 let live=false, enabled=false, mode='home', latest='', pending=[], playing=false, finished=false, leave=false, packet, t0=0, task=0, camVersion=0;
 const greeting='小朋友你好呀！我正在綁蝴蝶結呢。你想許什麼願呀？';
@@ -21,26 +21,159 @@ function clip(which,restart=false){
 }
 function status(text,animated=false){
   $('status').textContent=text;
+  app.classList.toggle('show-status',mode==='wait'||(mode==='listen'&&(!enabled||!['我在聽','換你說'].includes(text))));
   $('speech').classList.toggle('active',animated)
 }
 function say(line){$('caption').textContent=line}
-function ready(){
-  $('chat').disabled=!isOpen();$('speak').disabled=!isOpen()||mode==='opening';
-  $('speak').classList.toggle('on',enabled&&mode==='listen');
-  $('speak').firstElementChild.classList.toggle('off',!enabled);
-  $('speak').lastElementChild.textContent=enabled?'靜音':'開麥克風';
+const pip=$('pip'), preview=$('me');
+const audioOptions={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
+const cameraOptions={facingMode:'user',width:{ideal:360},height:{ideal:480}};
+let facing='user',camBusy=false,micBusy=false,noticeTimer,revealTimer,drag,ring;
+const valid=n=>live&&id===n;
+let output;
+function createOutput(){
+  output=ctx.createGain();output.connect(ctx.destination);
+  $('sound').classList.remove('off');$('sound').setAttribute('aria-pressed','false');
+  $('sound').setAttribute('aria-label','關閉通話聲音')
 }
+$('sound').onclick=()=>{
+  if(!output)return;
+  const off=output.gain.value>0;
+  output.gain.value=off?0:1;
+  $('sound').classList.toggle('off',off);
+  $('sound').setAttribute('aria-pressed',String(off));
+  $('sound').setAttribute('aria-label',off?'開啟通話聲音':'關閉通話聲音');
+  notify(off?'已關閉老公公的聲音':'已開啟老公公的聲音')
+};
+function setSplit(on){
+  resetPosition();app.classList.toggle('split',on);
+  $('grid').setAttribute('aria-pressed',String(on))
+}
+$('grid').onclick=()=>setSplit(camera&&!app.classList.contains('split'));
+$('focus').onclick=()=>{panel();$('view').click()};
+function panel(name){
+  for(const [key,section] of [['effects','choices'],['more','tools']]){
+    $(key).setAttribute('aria-expanded',String(name===key));$(section).hidden=name!==key
+  }
+  $('panel').hidden=!name;app.classList.toggle('panel',!!name)
+}
+for(const key of ['effects','more']){
+  $(key).onclick=()=>panel($(key).getAttribute('aria-expanded')==='true'?null:key)
+}
+function setEffect(name){
+  const flakes=$('flakes');flakes.replaceChildren();
+  app.classList.toggle('warm',name==='warm');
+  for(const b of $('choices').children)b.setAttribute('aria-pressed',String(b.dataset.filter===name));
+  if(name!=='snow'&&name!=='stars')return;
+  for(let i=0;i<28;i++){
+    const f=document.createElement('b');
+    f.textContent=name==='snow'?(i%4?'•':'❄'):'✦';
+    f.style.cssText='left:'+Math.random()*96+'%;font-size:'+(8+Math.random()*13)+'px;opacity:'+
+      (.34+Math.random()*.56)+';animation-duration:'+(5+Math.random()*7)+'s;animation-delay:-'+Math.random()*10+'s';
+    if(name==='stars')f.style.color='#ffe696';
+    flakes.append(f)
+  }
+}
+for(const b of $('choices').children)b.onclick=()=>{setEffect(b.dataset.filter);panel()};
+document.addEventListener('keydown',e=>{if(live&&e.key==='Escape'){showButtons();panel()}});
+function notify(text){
+  clearTimeout(noticeTimer);
+  $('notice').textContent=text;$('notice').hidden=false;
+  noticeTimer=setTimeout(()=>{$('notice').hidden=true},3600);
+}
+function ready(){
+  const busy=!isOpen()||mode==='opening';
+  $('chat').disabled=busy;
+  $('speak').disabled=busy||micBusy;
+  $('speak').firstElementChild.classList.toggle('off',!enabled);
+  $('speak').lastElementChild.textContent=enabled?'關閉麥克風':'開啟麥克風';
+  $('cam').disabled=camBusy||busy;
+  $('cam').firstElementChild.classList.toggle('off',!camera);
+  $('cam').lastElementChild.textContent=camera?'關閉鏡頭':'開啟鏡頭';
+  $('grid').disabled=$('switch').disabled=busy||!camera||camBusy;
+  app.classList.toggle('connecting',mode==='opening'&&!app.classList.contains('demo'));
+}
+function showButtons(){
+  clearTimeout(revealTimer);app.classList.remove('clear')
+}
+$('view').onclick=()=>{
+  if(!$('panel').hidden){panel();return}
+  if(!live||mode==='opening'||app.classList.contains('clear')){showButtons();return}
+  app.classList.add('clear');revealTimer=setTimeout(showButtons,7000);
+};
+$('ccToggle').onclick=()=>{
+  const on=app.classList.toggle('subtitles');
+  $('ccToggle').setAttribute('aria-pressed',String(on));
+  $('ccToggle').lastElementChild.textContent=on?'關閉字幕':'開啟字幕';panel()
+};
+function resetPosition(){
+  drag=null;pip.style.left=pip.style.top='';
+}
+pip.onpointerdown=e=>{
+  if(app.classList.contains('split')){$('view').click();return}
+  if(!e.isPrimary||e.button!==0)return;
+  pip.setPointerCapture(e.pointerId);
+  drag={id:e.pointerId,x:e.clientX-pip.offsetLeft,y:e.clientY-pip.offsetTop};
+};
+pip.onpointermove=e=>{
+  if(e.pointerId!==drag?.id)return;
+  const header=$('timer').parentElement;
+  const left=parseFloat(getComputedStyle(header).paddingLeft);
+  const x=Math.max(left,Math.min(e.clientX-drag.x,app.clientWidth-pip.offsetWidth-left));
+  const minY=x<$('toolbar').getBoundingClientRect().right+6?header.offsetHeight+8:parseFloat(getComputedStyle(header).paddingTop);
+  const bottom=$('buttons').getBoundingClientRect().top-12;
+  pip.style.left=x+'px';pip.style.top=Math.max(minY,Math.min(e.clientY-drag.y,bottom-pip.offsetHeight))+'px';
+};
+pip.onlostpointercapture=()=>{drag=null};
+window.addEventListener('resize',resetPosition);
+function stopTracks(s){s?.getTracks().forEach(t=>t.stop())}
 function stopMic(){
   if(node){node.port.onmessage=null;node.disconnect();node=null}
   if(src){src.disconnect();src=null}
-  mic?.getTracks().forEach(t=>t.stop());mic=null;enabled=false;
+  stopTracks(mic);mic=null;enabled=false;
+  if(active)send('cancel');
+  resetVoice();
 }
 function stopCam(){
-  ++camVersion;
-  camera?.getTracks().forEach(t=>t.stop());camera=null;
-  $('me').srcObject=null;$('me').hidden=true;
-  $('cam').firstElementChild.classList.add('off');$('cam').lastElementChild.textContent='開鏡頭'
+  setSplit(false);++camVersion;stopTracks(camera);camera=null;
+  preview.srcObject=null;pip.hidden=true;
 }
+function attachCamera(s,side){
+  const track=s.getVideoTracks()[0];
+  if(!track){stopTracks(s);return}
+  camera=s;facing=track.getSettings?.().facingMode||side;
+  track.onended=()=>{
+    if(camera===s){stopCam();ready();notify('鏡頭已關閉，仍可聊天')}
+  };
+  preview.classList.toggle('rear',facing==='environment');
+  preview.srcObject=s;pip.hidden=false;preview.muted=true;
+  preview.play().catch(()=>{if(camera===s){stopCam();ready();notify('鏡頭沒開，仍可聊天')}});
+}
+async function openCamera(flip=false){
+  if(!live||camBusy)return;
+  const prev=facing,side=flip&&prev==='user'?'environment':'user';
+  if(camera){stopCam();if(!flip){ready();return}}
+  const n=++camVersion;
+  const acquire=async target=>{
+    const s=await navigator.mediaDevices.getUserMedia({
+      video:{...cameraOptions,facingMode:target==='environment'?{exact:target}:target},audio:false
+    });
+    if(!live||n!==camVersion){stopTracks(s);return}
+    attachCamera(s,target);
+    ctx.resume().catch(()=>{})
+  };
+  camBusy=true;ready();
+  try{await acquire(side)}
+  catch{
+    if(n!==camVersion)return;
+    if(flip){
+      try{await acquire(prev)}catch{}
+    }
+    if(n===camVersion)notify(camera?'這台裝置無法翻轉鏡頭':'鏡頭沒開，仍可聊天')
+  }finally{if(n===camVersion){camBusy=false;ready()}}
+}
+$('cam').onclick=()=>openCamera();
+$('switch').onclick=()=>openCamera(true);
 function stopPlayback(){
   ++task;
   if(stream){stream.onended=null;try{stream.stop()}catch{}stream=null}
@@ -48,7 +181,9 @@ function stopPlayback(){
 }
 function end(reason){
   if(!live)return;
-  live=false;++id;clearInterval(interval);clearInterval(keepAlive);
+  live=false;++id;clearInterval(interval);clearInterval(keepAlive);clearInterval(ring);
+  micBusy=camBusy=false;clearTimeout(noticeTimer);$('notice').hidden=true;
+  showButtons();panel();setEffect('none');output=null;app.classList.remove('demo','connecting','show-status');
   stopPlayback();stopMic();stopCam();resetVoice();
   send('bye');if(dc){dc.onclose=dc.onmessage=dc.onopen=null;dc.close();dc=null}
   ctx?.close().catch(()=>{});ctx=null;
@@ -60,20 +195,8 @@ function end(reason){
 }
 $('hang').onclick=()=>end();
 $('help').onclick=()=>$('parent').showModal();
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)end('已暫停通話，麥克風和鏡頭都關囉。')});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)end('通話已結束，麥克風和鏡頭都關囉。')});
 window.addEventListener('pagehide',()=>end());
-async function openCamera(){
-  if(camera){stopCam();return}
-  const n=++camVersion;
-  try{
-    let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:360},height:{ideal:480}},audio:false});
-    if(!live||n!==camVersion){s.getTracks().forEach(t=>t.stop());return}
-    camera=s;$('me').srcObject=s;$('me').hidden=false;
-    $('cam').firstElementChild.classList.remove('off');$('cam').lastElementChild.textContent='關鏡頭';
-    await $('me').play();await ctx.resume()
-  }catch{if(live&&n===camVersion){stopCam();status('鏡頭沒開，仍可聊天')}}
-}
-$('cam').onclick=openCamera;
 let preroll=[],noise=.005,active=false,loud=0,quiet=0,elapsed=0,voiceCount=0,trigger=0;
 function resetVoice(){
   preroll=[];noise=.005;active=false;loud=quiet=elapsed=voiceCount=trigger=0
@@ -88,54 +211,82 @@ function pcm(block){
   return out.buffer
 }
 function collect(b){
-  if(!enabled||!isOpen()||mode!=='listen'||$('input').open||performance.now()<trigger)return;
+  const duringReply=mode==='speaking';
+  if(!enabled||!isOpen()||(!duringReply&&mode!=='listen')||$('input').open||performance.now()<trigger)return;
   let sum=0;for(const x of b)sum+=x*x;
   const rms=Math.sqrt(sum/b.length),dt=b.length/ctx.sampleRate;
-  const high=rms>Math.max(.011,Math.min(.06,noise*2.9));
+  // During playback keep a short, local lead-in. Ignore brief sounds and quiet speaker leakage.
+  const floor=duringReply?Math.max(.043,Math.min(.11,noise*4)):Math.max(.011,Math.min(.06,noise*2.9));
+  const high=rms>floor;
   if(!active){
-    if(!high)noise=noise*.93+rms*.07;
+    if(!high&&!duringReply)noise=noise*.93+rms*.07;
     loud=high?loud+dt:0;
-    preroll.push(pcm(b));if(preroll.length*dt>.36)preroll.shift();
-    if(loud<.08)return;
-    active=true;send('start');for(const p of preroll)dc.send(p);preroll=[];status('我在聽喔',true)
+    preroll.push(pcm(b));if(preroll.length*dt>.46)preroll.shift();
+    if(loud<(duringReply ? .19 : .08))return;
+    if(duringReply){
+      send('cancel');stopPlayback();mode='listen';clip('idle');latest='';say('');ready()
+    }
+    active=true;voiceCount=loud-dt;send('start');
+    for(const p of preroll)dc.send(p);
+    preroll=[];status('我在聽',true)
   }else dc.send(pcm(b));
   elapsed+=dt;quiet=high?0:quiet+dt;if(high)voiceCount+=dt;
-  if(quiet>1.32||elapsed>=14){
-    if(voiceCount<.16){resetVoice();status('換你說',true);return}
+  if(quiet>1.03||elapsed>=14){
+    if(voiceCount<.16){send('cancel');resetVoice();status('換你說',true);return}
     send('finish');waitForAnswer()
   }
 }
-async function enableMic(){
+async function enableMic(withVideo=false){
   const n=id;
+  micBusy=true;ready();
   try{
-    const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-    if(!live||n!==id){s.getTracks().forEach(t=>t.stop());return}
-    mic=s;
+    let s;
+    try{
+      s=await navigator.mediaDevices.getUserMedia({audio:audioOptions,video:withVideo?cameraOptions:false})
+    }catch(error){
+      if(!withVideo||!valid(n)||!['NotFoundError','NotReadableError','OverconstrainedError'].includes(error.name))throw error;
+      s=await navigator.mediaDevices.getUserMedia({audio:audioOptions,video:false})
+    }
+    if(!valid(n)){stopTracks(s);return}
+    // Keep the camera track exclusively on the preview element.
+    if(withVideo){
+      if(s.getVideoTracks().length)attachCamera(new MediaStream(s.getVideoTracks()),'user');
+      else notify('鏡頭沒開，改用語音通話')
+    }
+    mic=new MediaStream(s.getAudioTracks());
     await ctx.resume();
+    if(!valid(n))return;
     if(!ctx.audioWorklet)throw Error();
-    if(!ctx.loaded){await ctx.audioWorklet.addModule('mic.js');ctx.loaded=true}
-    if(n!==id)return;
+    if(!ctx.loaded){
+      const audio=ctx;
+      await audio.audioWorklet.addModule('mic.js');audio.loaded=true
+    }
+    if(!valid(n))return;
     node=new AudioWorkletNode(ctx,'listening');
-    src=ctx.createMediaStreamSource(s);src.connect(node);node.connect(ctx.destination);
-    node.port.onmessage=e=>collect(e.data);
-    s.getAudioTracks()[0].onended=()=>{if(live&&mic===s){stopMic();ready();if(mode==='listen')listen('麥克風已關閉')}};
+    src=ctx.createMediaStreamSource(mic);src.connect(node);node.connect(ctx.destination);
+    node.port.onmessage=e=>{if(valid(n))collect(e.data)};
+    const current=mic;
+    current.getAudioTracks()[0].onended=()=>{
+      if(valid(n)&&mic===current){stopMic();ready();if(mode==='listen')listen('麥克風已關閉')}
+    };
     enabled=true;node.port.postMessage(true);
-  }catch{if(n===id)stopMic()}
-  if(n===id)ready()
+  }catch{
+    if(valid(n)){stopMic();notify('麥克風沒開，可按「開啟麥克風」或「更多」')}
+  }finally{if(valid(n)){micBusy=false;ready()}}
 }
 function listen(note=''){
   if(!live)return;
   clearTimeout(answerTimer);
-  mode='listen';resetVoice();trigger=performance.now()+370;
-  status(note||(enabled?'換你說':'請大人按「代打」或開麥克風'),enabled);
+  mode='listen';resetVoice();trigger=performance.now()+140;
+  status(note||(enabled?'換你說':'請開啟麥克風或按「更多」代打'),enabled);
   clip('idle');say(latest);ready()
 }
 $('speak').onclick=async()=>{
   if(!live)return;
-  $('speak').disabled=true;
+  const n=id;$('speak').disabled=true;
   if(enabled){stopMic()}else await enableMic();
-  if(!live)return;
-  ready();if(mode==='listen')listen(enabled?'':'可按「代打」繼續聊天')
+  if(!valid(n))return;
+  ready();if(mode==='listen')listen(enabled?'':'按「更多」可由家長代打')
 };
 function waitForAnswer(){
   stopPlayback();mode='wait';resetVoice();clip('idle');status('讓我想一想…',true);say('');
@@ -143,6 +294,7 @@ function waitForAnswer(){
 }
 const form=$('input');
 $('chat').onclick=()=>{
+  panel();
   if(!isOpen())return;
   send('cancel');stopPlayback();resetVoice();mode='text';clip('idle');ready();
   form.showModal();$('say').focus()
@@ -158,12 +310,14 @@ form.querySelectorAll('.shortcuts button').forEach(b=>b.onclick=()=>submit(b.tex
 function processQueue(){
   if(!live||playing)return;
   if(!pending.length){
-    if(!finished){clip('idle');return}
+    if(!finished){clip('idle');answerTimer=setTimeout(()=>{send('cancel');stopPlayback();listen()},18000);return}
     if(leave){end();return}
     listen();return
   }
-  clearTimeout(answerTimer);playing=true;mode='speaking';status('老公公在說話',true);
-  const buf=pending.shift(),a=ctx.createBufferSource();a.buffer=buf;a.connect(ctx.destination);
+  clearTimeout(answerTimer);
+  resetVoice();trigger=performance.now()+160;
+  playing=true;mode='speaking';status('老公公在說話',true);
+  const buf=pending.shift(),a=ctx.createBufferSource();a.buffer=buf;a.connect(output);
   stream=a;const n=task;
   a.onended=()=>{if(n!==task)return;stream=null;playing=false;processQueue()};
   clip(buf.opening?'greeting':'talk',true);ctx.resume().catch(()=>{});a.start()
@@ -194,48 +348,53 @@ function bells(){
     o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.68)
   })
 }
-async function start(withMic){
+async function start(kind){
   if(live)return;
   if(!invitation){$('pair').showModal();return}
   if(!window.isSecureContext){$('sub').textContent='請用手機瀏覽器打開家長提供的完整連結。';return}
-  const n=++id;live=true;mode='opening';app.dataset.mode='call';$('duration').textContent='00:00';
-  status('正在撥往北極…',true);say('');ready();clip('idle');
+  const n=++id;live=true;mode='opening';app.dataset.mode='call';$('duration').textContent='撥號中…';
+  status('正在撥給老公公…',true);say('');ready();clip('idle');
   try{
-    ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
-    if(withMic)await enableMic();
-    if(!live||n!==id)return;
-    bells();
+    ctx=new (window.AudioContext||window.webkitAudioContext)();createOutput();
+    await ctx.resume();
+    if(!valid(n))return;
+    if(kind!=='text')await enableMic(kind==='video');
+    if(!valid(n))return;
     const started=performance.now(),ch=dc=new FamilyCall();
+    bells();ring=setInterval(bells,3300);
     ch.onmessage=receive;
-    ch.onclose=msg=>{if(live&&id===n)end(msg||'連線中斷了。請確認筆電保持開啟，並使用最新的通話連結。')};
+    ch.onclose=msg=>{if(valid(n))end(msg||'連線中斷了。請確認筆電保持開啟，並使用最新的通話連結。')};
     ch.onopen=async()=>{
-      if(!live||id!==n)return;
+      if(!valid(n))return;
+      clearInterval(ring);
+      const bytes=await hello;
+      if(!valid(n))return;
+      const opening=bytes&&await ctx.decodeAudioData(bytes.slice(0)).catch(()=>null);
+      await delay(Math.max(0,1130-performance.now()+started));
+      if(!valid(n))return;
+      $('duration').textContent='00:00';
       t0=Date.now();interval=setInterval(()=>{
         let s=Math.floor((Date.now()-t0)/1000);
         $('duration').textContent=[Math.floor(s/60),s%60].map(v=>String(v).padStart(2,'0')).join(':');
         if(s>=600)end('今天先聊到這裡，聖誕快樂！')
       },1000);
       keepAlive=setInterval(()=>send('ping'),20000);
-      const bytes=await hello;
-      if(!live||n!==id)return;
-      const opening=bytes&&await ctx.decodeAudioData(bytes.slice(0)).catch(()=>null);
-      await new Promise(resolve=>setTimeout(resolve,Math.max(0,1250-performance.now()+started)));
-      if(!live||n!==id)return;
       latest=greeting;say(latest);mode='speaking';ready();
       if(opening){opening.opening=true;pending.push(opening);finished=true;processQueue()}else listen()
     };
     ch.connect()
-  }catch{if(n===id)end('請用手機預設瀏覽器開啟最新連結，確認筆電還開著。')}
+  }catch{if(valid(n))end('請用手機預設瀏覽器開啟最新連結，確認筆電還開著。')}
 }
 function refreshInvite(){
-  $('quiet').textContent=invitation?'先不開麥克風':'試聽老公公的問候';
+  $('voice').hidden=!invitation;
+  $('quiet').textContent=invitation?'家長代打':'試聽老公公的問候';
   $('dial').lastElementChild.textContent='打視訊電話';
-  $('sub').textContent=invitation?'我在包禮物呢，想聽聽你的願望！':'先聽聽我的聲音，再請家長幫忙撥號吧！'
+  $('sub').textContent=invitation?'開啟麥克風和鏡頭，自拍只在手機顯示':'先聽聽我的聲音，再請家長幫忙撥號吧！'
 }
 async function demo(){
   if(live)return;
   const n=++id;live=true;mode='opening';app.dataset.mode='call';
-  $('duration').textContent='試聽';$('buttons').classList.add('demo');
+  $('duration').textContent='試聽';app.classList.add('demo');
   status('老公公在打招呼',true);say(greeting);ready();
   try{
     ctx=new (window.AudioContext||window.webkitAudioContext)();
@@ -258,6 +417,7 @@ $('join').onsubmit=e=>{
   if(!selected){$('badLink').hidden=false;return}
   invitation=selected;$('pair').close();refreshInvite()
 };
-$('dial').onclick=()=>{$('buttons').classList.remove('demo');start(true)};
-$('quiet').onclick=()=>{if(!invitation){demo();return}$('buttons').classList.remove('demo');start(false)};
+$('dial').onclick=()=>start('video');
+$('voice').onclick=()=>start('audio');
+$('quiet').onclick=()=>invitation?start('text'):demo();
 refreshInvite();

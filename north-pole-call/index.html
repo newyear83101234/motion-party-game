@@ -4,13 +4,20 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://*.trycloudflare.com ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script src="link.js"></script>
-<link rel="icon" href="bell.svg"><link rel="stylesheet" href="ui.css"><script defer src="phone.js"></script></head>
+<link rel="icon" href="bell.svg"><link rel="stylesheet" href="ui.css?v=video2"><script defer src="phone.js?v=video2"></script></head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg">
 <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" rx="3" width="13" height="14" fill="currentColor" stroke="none"/><path d="M17 9l4-2.5q1-.6 1 .8v9.4q0 1.4-1 .8L17 15Z" fill="currentColor" stroke="none"/></symbol>
-<symbol id="phone" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 10q10-6.2 20 0l1.5 4q0 1.3-1.5 1.8l-4 .9q-1.6.3-2-1.4l-.3-2.6q-3.7-1-7.4 0L8 15.3q-.4 1.7-2 1.4l-4-.9Q.5 15.3.5 14Z"/></symbol>
-<symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M9 22h6"/></symbol>
+<symbol id="hangup" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5" stroke-width="3"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="8.1" y="1.4" width="7.8" height="13.6" rx="4" fill="currentColor" stroke="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></symbol>
+<symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6M19 6q6 6 0 12"/></symbol>
+<symbol id="hide" viewBox="0 0 24 24"><path d="m3 3 7 7M4 10h6V4m11 17-7-7m0 6v-6h6"/></symbol>
+<symbol id="split" viewBox="0 0 24 24"><rect x="4" y="3" rx="3" width="16" height="18"/><path d="M4 12h16"/></symbol>
+<symbol id="face" viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 0 8 8M8 10v.4m6-.4v.4M8 14q3 3 6 0M18 2v6m-3-3h6M21 8v3m-1.5-1.5h3"/></symbol>
+<symbol id="squares" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="7" cy="7" r="3.7"/><circle cx="7" cy="17" r="3.7"/><circle cx="17" cy="7" r="3.7"/><circle cx="17" cy="17" r="3.7"/></g></symbol>
 <symbol id="text" viewBox="0 0 24 24"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-9l-6 3v-3a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/><path d="M7 9h10M7 13h6"/></symbol>
+<symbol id="rotate" viewBox="0 0 24 24"><path d="M3 10a9.2 9.2 0 0 1 17.6-1.3M1 7l2 3 3-2M21 14a9.2 9.2 0 0 1-17.6 1.3M23 17l-2-3-3 2"/></symbol>
+<symbol id="cc" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M6 11h3m4 0h5M6 15h7m3 0h2"/></symbol>
 <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5h-1M12 7.5v.2"/></symbol>
 <symbol id="star" viewBox="0 0 24 24"><path d="M12 0Q13 11 23 12Q13 13 12 24Q11 13 1 12Q11 11 12 0" fill="currentColor" stroke="none"/></symbol>
 </svg>
@@ -21,27 +28,47 @@
 <video id="idle" muted playsinline loop preload="auto" src="idle.mp4"></video>
 <video id="greeting" playsinline muted preload="auto" src="hello.mp4"></video>
 <video id="talk" muted playsinline loop preload="auto" src="talk.mp4"></video>
-<video id="gift" muted playsinline preload="none"></video>
-</div></div>
+
+</div><div id="flakes" aria-hidden="true"></div></div>
 <header><div class="brand"><img src="bell.svg" alt="">北極許願專線</div><button id="help" class="glass"><svg><use href="#info"/></svg>家長說明</button>
-<div id="timer"><i></i><span id="duration">00:00</span></div></header>
-<video muted autoplay playsinline id="me" hidden></video>
+<div id="toolbar">
+<button id="sound" aria-label="關閉通話聲音" aria-pressed="false"><svg><use href="#speaker"/></svg></button>
+<button id="focus" aria-label="收起通話按鈕"><svg><use href="#hide"/></svg></button>
+<button id="switch" aria-label="切換前後鏡頭"><svg><use href="#rotate"/></svg></button>
+<button id="grid" aria-label="切換分割畫面" aria-pressed="false"><svg><use href="#split"/></svg></button>
+</div>
+<div id="timer"><span id="duration">00:00</span></div></header>
+<div id="pip" hidden><video muted autoplay playsinline id="me" aria-label="自己的鏡頭，僅在本機顯示"></video></div>
+<div id="notice" role="status" hidden></div>
 <section class="home">
 <div class="eyebrow"><svg><use href="#star"/></svg><span id="label">北極・禮物工作坊</span><svg><use href="#star"/></svg></div>
 <h1 id="name">聖誕老公公</h1>
 <p id="sub">我在包禮物呢，想聽聽你的願望！</p>
 <button id="dial"><svg><use href="#camera"/></svg><span>打視訊電話</span></button>
-<button id="quiet">先不開麥克風</button>
+<div class="options"><button id="voice" hidden>只用語音</button><button id="quiet">先不開麥克風</button></div>
 </section>
 <section id="call">
 <div id="speech" role="status"><div class="meters"><b></b><b></b><b></b><b></b><b></b></div><span id="status">正在撥號</span></div>
 <div id="caption" aria-live="polite"></div>
 <div id="buttons">
-<button id="cam"><span class="icon off"><svg><use href="#camera"/></svg></span><span>開鏡頭</span></button>
-<button id="speak"><span class="icon"><svg><use href="#mic"/></svg></span><span>說話</span></button>
-<button id="hang"><span class="icon"><svg><use href="#phone"/></svg></span><span>掛斷</span></button>
-<button id="chat"><span class="icon"><svg><use href="#text"/></svg></span><span>代打</span></button>
-</div></section></main>
+<button id="speak"><span class="icon"><svg><use href="#mic"/></svg></span><span>關閉麥克風</span></button>
+<button id="cam"><span class="icon off"><svg><use href="#camera"/></svg></span><span>開啟鏡頭</span></button>
+<button id="hang" aria-label="掛斷"><span class="icon"><svg><use href="#hangup"/></svg></span></button>
+<button id="effects" aria-label="特效" aria-expanded="false"><span class="icon"><svg><use href="#face"/></svg></span><span>特效</span></button>
+<button id="more" aria-label="更多" aria-expanded="false"><span class="icon"><svg><use href="#squares"/></svg></span><span>更多</span></button>
+</div></section>
+<aside id="panel" hidden>
+<div id="choices" hidden>
+<button data-filter="none" aria-pressed="true"><span>⊘</span>原本</button>
+<button data-filter="snow"><span>❄️</span>飄雪</button>
+<button data-filter="warm"><span>🕯️</span>暖光</button>
+<button data-filter="stars"><span>✨</span>星星</button>
+</div>
+<div id="tools" hidden>
+<button id="ccToggle" aria-label="字幕" aria-pressed="false"><svg><use href="#cc"/></svg><span>開啟字幕</span></button>
+<button id="chat"><svg><use href="#text"/></svg>家長代打</button>
+</div>
+</aside></main>
 <dialog id="pair"><button class="x" aria-label="關閉">×</button>
 <h2>連上家裡的筆電</h2>
 <p>請家長在筆電開啟「北極許願專線」，按「複製手機連結」傳給自己。直接打開那個連結就能撥號，也可以貼在這裡。</p>
@@ -51,9 +78,9 @@
 <button class="action">使用這個連結</button></form></dialog>
 <dialog id="parent"><form method="dialog"><button class="x" aria-label="關閉">×</button><h2>陪孩子打給北極</h2>
 <p>這是人工智慧扮演的聖誕老公公。請大人陪著玩，別說全名、住址或學校。老公公會聽願望，禮物留給家人決定。</p>
-<p>掃描筆電上的條碼或開啟家長專屬連結，筆電請保持開機並連網。手機可用行動網路或不同的無線網路。打通後等「換你說」再開口，停一下就會送出。可以按麥克風暫停，也能由大人代打。</p>
-<p>請勿公開通話連結。無法直接連上筆電時，聲音和文字會加密後經網路轉送到筆電。工具不會存下通話。鏡頭預設關閉，打開後只有自己看得到。掛斷就關閉收音、鏡頭和連線。</p>
-<p>每通最多 10 分鐘。若回覆讓孩子不舒服，請直接掛斷。</p>
+<p>掃描筆電上的條碼或開啟家長專屬連結，筆電請保持開機並連網。手機可用行動網路或不同的無線網路。按「打視訊電話」後允許鏡頭和麥克風，就可以直接說話。停一下，老公公就會回答。孩子說話時也能試著打斷他。</p>
+<p>請勿公開通話連結。無法直接連上筆電時，聲音和文字會加密後經網路轉送到筆電。工具不會存下通話。自拍小窗可拖曳，只有自己看得到，老公公看不到孩子。選「只用語音」就不開鏡頭。「家長代打」一開始不開鏡頭也不收音。掛斷就關閉收音、鏡頭和連線。</p>
+<p>點老公公的畫面可收起或顯示按鈕。按「更多」可以開字幕或由家長代打。按下方紅色叉叉就會掛斷。每通最多 10 分鐘。若回覆讓孩子不舒服，請直接掛斷。</p>
 <button class="action">準備好了</button></form></dialog>
 <dialog id="input"><button class="x" aria-label="關閉">×</button><h2>幫孩子說一句</h2>
 <div class="shortcuts"><button>我想要一隻恐龍</button><button>馴鹿吃什麼？</button><button>聖誕快樂！</button></div>
