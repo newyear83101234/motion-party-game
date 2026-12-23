@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#118fe9">
+<title>喵喵飛行隊｜加減法大冒險</title>
+<meta name="description" content="跟著小橘貓飛越海島，找出正確的熱氣球！練習 50 以內的加法、10 以內的減法，或挑戰加減混合。">
+<link rel="icon" href="flight/pilot.webp?v=1">
+<link rel="stylesheet" href="flight/game.css?v=1">
+<script type="importmap">
+{"imports":{"three":"./IMAGE/zy3d/vendor/three/build/three.module.min.js","./IMAGE/zy3d/vendor/three/build/three.core.js":"./IMAGE/zy3d/vendor/three/build/three.core.min.js"}}
+</script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <defs>
+  <linearGradient id="gold" x1="0" x2="0.23" y1="0" y2="1"><stop stop-color="#fff679"/><stop offset=".48" stop-color="#ffd534"/><stop offset="1" stop-color="#ff9113"/></linearGradient>
+  <symbol id="star" viewBox="0 0 48 48"><path fill="url(#gold)" stroke="#d97717" stroke-width="2" stroke-linejoin="round" d="M21 5Q24 0 27 5L32 15L43 17Q48 18 44 23L36 31L38 41Q39 47 33 44L24 39L14 44Q8 47 10 41L12 31L4 23Q0 18 5 17L16 15Z"/><path fill="none" stroke="#fffacd" stroke-width="3" stroke-linecap="round" d="M10 20L18 19L23 9"/></symbol>
+  <symbol id="trophy" viewBox="0 0 48 48"><g fill="none" stroke="#d3740a" stroke-width="4"><path d="M14 10H4Q3 26 18 24M35 10H44Q45 26 30 24"/></g><path d="M21 29H27V36L34 39V42H14V39L21 36Z" fill="#f8b417" stroke="#d27c13" stroke-width="2"/><path fill="url(#gold)" stroke="#dd8212" stroke-width="2" d="M10 6Q10 4 13 4H35Q38 4 38 6Q38 31 24 31Q10 31 10 6Z"/><path d="M24 9L26.6 14L32 15L28 19L29 24L24 21.5L19 24L20 19L16 15L21.4 14Z" fill="#fffdea"/><rect x="11" y="40" width="26" height="6" rx="3" fill="#ae541e"/></symbol>
+  <symbol id="sound" viewBox="0 0 32 32"><path fill="currentColor" d="M3 12Q3 10 5 10H9L15 5Q18 3 18 7V25Q18 29 15 27L9 22H5Q3 22 3 20Z"/><path d="M22 11Q27 16 22 21M26 6Q35 16 26 26" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="silent" viewBox="0 0 32 32"><path fill="currentColor" d="M3 12Q3 10 5 10H9L15 5Q18 3 18 7V25Q18 29 15 27L9 22H5Q3 22 3 20Z"/><path d="M22 12L30 20M30 12L22 20" fill="none" stroke="#e84636" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="pause" viewBox="0 0 32 32"><rect x="6" y="5" width="8" height="22" rx="3" fill="currentColor"/><rect x="18" y="5" width="8" height="22" rx="3" fill="currentColor"/></symbol>
+  <symbol id="help" viewBox="0 0 32 32"><path d="M8 10C8 1 25 1 24 11Q24 15 19 17Q16 18 16 21" stroke="currentColor" stroke-linecap="round" stroke-width="5" fill="none"/><circle cx="16" cy="28" r="3" fill="currentColor"/></symbol>
+  <symbol id="bulb" viewBox="0 0 32 32"><path d="M13 24H19C19 20 25 18 25 12A9 9 0 1 0 7 12C7 18 13 20 13 24Z" fill="url(#gold)" stroke="#df870e" stroke-width="2"/><path d="M12 12Q12 8 16 8" stroke="white" stroke-linecap="round" stroke-width="3" fill="none"/><path d="M13 28H19" stroke="currentColor" stroke-linecap="round" stroke-width="4"/></symbol>
+  <symbol id="bolt" viewBox="0 0 48 48"><path fill="url(#gold)" d="M28 4L8 26H22L18 44L40 19H26Z" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/></symbol>
+  <symbol id="plus" viewBox="0 0 48 48"><path d="M24 9V39M9 24H39" stroke="currentColor" stroke-linecap="round" stroke-width="10"/></symbol>
+  <symbol id="minus" viewBox="0 0 48 48"><path d="M9 24H39" stroke="currentColor" stroke-linecap="round" stroke-width="10"/></symbol>
+  <symbol id="go" viewBox="0 0 22 32"><path d="M5 6L16 16L5 26" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="cross" viewBox="0 0 32 32"><path d="M7 7L25 25M25 7L7 25" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></symbol>
+ </defs>
+</svg>
+<main id="sky" data-page="home">
+ <div class="panorama" aria-hidden="true"></div>
+ <div class="area">
+  <section id="home" aria-label="選擇飛行任務">
+   <h1><img src="flight/title.webp?v=1" alt="喵喵飛行隊"></h1>
+   <div class="mascot">
+    <svg class="trail" viewBox="0 0 480 230" aria-hidden="true"><path d="M1 184 C117 238 233 166 203 107 S111 147 206 178 Q271 199 398 114" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="14 14" stroke-linecap="round"/></svg>
+    <img id="pilot" src="flight/pilot.webp?v=1" alt="小橘貓駕著紅色飛機向你揮手">
+    <svg class="shine s1"><use href="#star"/></svg><svg class="shine s2"><use href="#star"/></svg><i class="tw tw1"></i><i class="tw tw2"></i><i class="tw tw3"></i>
+   </div>
+   <div class="modes">
+    <button class="mode add" data-mode="add"><span class="sign"><svg><use href="#plus"/></svg></span><strong>加法</strong><small>50 以內</small><svg class="go"><use href="#go"/></svg></button>
+    <button class="mode sub" data-mode="sub"><span class="sign"><svg><use href="#minus"/></svg></span><strong>減法</strong><small>10 以內</small><svg class="go"><use href="#go"/></svg></button>
+    <button class="mode mix" data-mode="mix"><span class="sign"><svg><use href="#bolt"/></svg></span><strong>混合</strong><small>加減挑戰</small><svg class="go"><use href="#go"/></svg></button>
+   </div>
+  </section>
+  <section id="play" aria-label="選出正確的熱氣球" hidden>
+   <canvas id="world" aria-hidden="true"></canvas>
+   <div id="equation" aria-live="polite"></div>
+   <div id="guide">點選答案熱氣球</div>
+   <div id="choices">
+    <button class="answer"><i></i><b></b></button>
+    <button class="answer"><i></i><b></b></button>
+    <button class="answer"><i></i><b></b></button>
+   </div>
+   <div id="runway"><img alt="" src="flight/pilot.webp?v=1"></div>
+   <div id="combo" aria-live="polite" hidden></div>
+   <aside id="hint" hidden><button class="x" aria-label="收起提示"><svg><use href="#cross"/></svg></button><div id="model"></div></aside>
+  </section>
+  <div class="bar">
+   <button id="records" class="chip"><svg><use href="#trophy"/></svg><span>飛行紀錄</span></button>
+   <button id="break" class="chip round" hidden aria-label="暫停"><svg><use href="#pause"/></svg></button>
+   <div class="distance" hidden><span class="stars"><svg><use href="#star"/></svg><b id="score">0</b></span><span id="route"><i></i></span><span id="count"></span></div>
+   <button id="rules" class="chip round" aria-label="怎麼玩"><svg><use href="#help"/></svg></button>
+   <button id="idea" class="chip round" hidden aria-label="看提示"><svg><use href="#bulb"/></svg></button>
+   <button id="volume" class="chip round" aria-label="關閉聲音"><svg><use href="#sound"/></svg></button>
+  </div>
+ </div>
+ <canvas id="fx" aria-hidden="true"></canvas>
+ <div id="overlay" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="heading" class="panel">
+   <button id="dismiss" class="chip round" aria-label="關閉"><svg><use href="#cross"/></svg></button>
+   <div id="medal"></div><h2 id="heading"></h2><div id="body"></div><div id="buttons"></div>
+  </div>
+ </div>
+</main>
+<script src="flight/tasks.js?v=1"></script>
+<script src="flight/audio.js?v=1"></script>
+<script src="flight/play.js?v=1"></script>
+</body>
+</html>
