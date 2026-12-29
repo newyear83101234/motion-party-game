@@ -1,5 +1,5 @@
 // 方塊爆破 — 畫面、拖曳操作、特效、音效、存檔（遊戲規則全在 blocks-core.js）
-import * as C from "./blocks-core.js?v=10";
+import * as C from "./blocks-core.js?v=11";
 
 const $ = id => document.getElementById(id);
 const cv = $("cv"), ctx = cv.getContext("2d");
@@ -128,9 +128,16 @@ function renderWho(box, opt) {
   add.onclick = () => {
     const inp = document.createElement("input"); inp.className = "chipin"; inp.maxLength = 8; inp.placeholder = "輸入名字"; inp.autocomplete = "off"; inp.enterKeyHint = "done";
     add.replaceWith(inp); inp.focus();
-    let done = false;
-    const fin = () => { if (done) return; done = true; const i = addPlayer(inp.value); if (i >= 0) opt.onPick(i); else renderWho(box, opt); };
-    inp.addEventListener("keydown", e => { if (e.key === "Enter") inp.blur(); });
+    let done = false, cancel = false;
+    // 打到一半改點別人的名牌 → 當作取消（不要用半截名字建立玩家），而且不重畫名牌，那一下點擊才不會落空
+    const onDown = e => { if (e.target !== inp && e.target.closest && e.target.closest(".chip")) cancel = true; };
+    box.addEventListener("pointerdown", onDown, true);
+    const fin = () => {
+      if (done) return; done = true; box.removeEventListener("pointerdown", onDown, true);
+      if (cancel || !cleanName(inp.value)) { inp.replaceWith(add); return; }
+      const i = addPlayer(inp.value); if (i >= 0) opt.onPick(i); else renderWho(box, opt);
+    };
+    inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) inp.blur(); });   // 注音選字的 Enter 不算
     inp.addEventListener("blur", fin);
   };
 }
@@ -359,7 +366,7 @@ function au() {
       AU.out = AU.ctx.createGain(); AU.out.gain.value = 0.7; AU.out.connect(comp);
     } catch { return null; }
   }
-  if (AU.ctx.state !== "running") AU.ctx.resume().catch(() => { /* 要等使用者下一次點擊 */ });
+  if (AU.ctx.state !== "running" && !document.hidden) AU.ctx.resume().catch(() => { /* 要等使用者下一次點擊 */ });
   return AU.ctx;
 }
 function tone(freq, dur, { type = "sine", vol = 0.3, at = 0, to = 0, attack = 0.005 } = {}) {
@@ -555,7 +562,9 @@ function startClassic(fresh) {
   game = null;
   if (saved && !saved.over) try { game = C.createGame({ saved }); } catch { store.del("save_classic"); }   // 存檔壞了就開新局
   let first = false;
-  if (!game) { first = !stats.games && !stats.blocks && !store.get("tut", 0); game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
+  const newbie = !stats.blocks && !store.get("tut", 0);   // 還沒放過任何一塊、也沒完成過教學
+  if (game && newbie && !game.S.moves) game = null;       // 上次教學一步都沒走就離開 → 重新給教學盤
+  if (!game) { first = newbie; game = C.createGame({ mode: "classic" }); stats.games++; store.set("stats", stats); }
   if (first) tutBoard();
   bestAtStart = best = P().b; recordShown = game.S.score > bestAtStart;   // 接著玩的那局已經破過紀錄就不再放一次煙火
   dispScore = game.S.score; resetFx(); if (first) tut = { step: 1, t0: now }; show(null); saveGame();
@@ -597,11 +606,13 @@ function startLevel(n, fresh, mode = "adventure") {
 function saveGame() {
   if (!game) return;
   const k = "save_" + (game.S.mode === "adventure" ? "adv" : game.S.mode);
-  if (game.S.over || game.S.won) store.del(k); else store.set(k, game.serialize());
+  if (game.S.over || game.S.won) { store.del(k); return; }
+  if (game.S.mode === "adventure" && !game.S.moves) { const o = store.get(k, null); if (o && o.level !== game.S.level) return; }   // 剛點進另一關、還沒動：不蓋掉玩到一半那一關
+  store.set(k, game.serialize());
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { saveGame(); drag = null; backAnim = null; if (AU.ctx) AU.ctx.suspend().catch(() => {}); }
-  else { wake(); if (AU.ctx) au(); }
+  else { wake(); if (AU.ctx) au(); if (current === "sMenu") refreshMenu(); }
 });
 window.addEventListener("pagehide", saveGame);   // iOS 滑掉 App 時不一定有 visibilitychange，多存一次
 
@@ -1419,11 +1430,14 @@ function render() {
 
 // ── 畫面切換（DOM 選單）──
 let current = "sMenu";
+let restartAsk = 0;
+const restartLabel = () => { restartAsk = 0; $("bRestart").textContent = "重新開始"; };
 function show(id) {
   wake();
   document.querySelectorAll(".screen").forEach(el => el.classList.toggle("on", el.id === id));
   current = id;
-  if (id === "sMenu") refreshMenu();
+  if (id !== "sPause" && restartAsk) { clearTimeout(restartAsk); restartLabel(); }
+  if (id === "sMenu") { refreshMenu(); parts = []; }   // 選單不畫碎片，清掉才不會一直全速重畫
   if (id === "sLevels") refreshLevels();
   if (id === "sRank") {
     $("rankName").value = myName;
@@ -1495,7 +1509,13 @@ $("bClassic").onclick = () => startClassic(false);
 $("bAdventure").onclick = () => show("sLevels");
 $("bLvBack").onclick = () => show("sMenu");
 $("bContinue").onclick = () => show(null);
-$("bRestart").onclick = () => { if (game.S.mode === "classic") startClassic(true); else startLevel(game.S.level, true, game.S.mode); };
+$("bRestart").onclick = () => {
+  if (game.S.moves > 0 && !restartAsk) {   // 玩到一半：先問一次，免得手滑把整局（甚至新紀錄）丟掉
+    $("bRestart").textContent = "這局會不見，再按一次確定"; restartAsk = setTimeout(restartLabel, 3500); return;
+  }
+  clearTimeout(restartAsk); restartLabel();
+  if (game.S.mode === "classic") startClassic(true); else startLevel(game.S.level, true, game.S.mode);
+};
 $("bHome").onclick = () => { saveGame(); show("sMenu"); };
 $("bAgain").onclick = () => { settleOver(); startClassic(true); };
 $("bOverHome").onclick = () => { settleOver(); show("sMenu"); };
@@ -1510,7 +1530,7 @@ $("rankName").oninput = e => {
   renderRankWho(); $("rankMe").textContent = onlineMe ? meText(onlineMe) : "";
   if (onlineTop && onlineTop.rows) { onlineTop.rows.forEach(r => { if (r.is_me) r.name = myName || "玩家"; }); renderOnline($("rankList"), onlineTop); }
 };
-$("rankName").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
+$("rankName").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) e.target.blur(); });
 // 暫停畫面的三顆開關（音樂／音效／震動）
 document.querySelectorAll(".tg").forEach(b => {
   const k = b.dataset.opt, paint = () => b.classList.toggle("off", !opts[k]);

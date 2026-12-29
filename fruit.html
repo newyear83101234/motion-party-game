@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffe7bf">
+<title>水果合合樂</title>
+<link rel="modulepreload" href="js/fruit-core.js?v=1">
+<link rel="modulepreload" href="js/fruit.js?v=1">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#ffe7bf;touch-action:none;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  font-family:"Arial Rounded MT Bold","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;color:#5a3216}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:16px;
+  padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(16px,env(safe-area-inset-bottom));z-index:5}
+.ov.on{display:flex}
+.dim{background:rgba(92,52,20,.5)}
+.card{width:min(92vw,380px);max-height:100%;overflow:auto;background:#fffaf0;border:4px solid #e9b77a;border-radius:28px;
+  padding:22px 20px 18px;text-align:center;box-shadow:0 12px 0 rgba(120,70,20,.18),0 18px 40px rgba(90,50,10,.3);animation:pop .28s cubic-bezier(.2,1.5,.4,1)}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:none;opacity:1}}
+h1{margin:0 0 4px;font-size:34px;letter-spacing:2px;color:#e2562f;text-shadow:0 3px 0 #ffd9a0}
+h2{margin:0 0 8px;font-size:28px;color:#e2562f}
+.sub{font-size:15px;line-height:1.55;color:#8a5a2e;margin:6px 0 14px}
+#titleRow{display:block;margin:2px auto 6px;width:100%;max-width:320px;height:54px}
+.btn{display:block;width:100%;border:0;border-radius:18px;padding:14px 12px;margin:10px 0 0;font:inherit;font-size:21px;font-weight:900;color:#fff;
+  background:#ff8a3d;box-shadow:0 6px 0 #d9642a;cursor:pointer;transition:transform .06s,box-shadow .06s}
+.btn:active{transform:translateY(4px);box-shadow:0 2px 0 #d9642a}
+.btn small{display:block;font-size:13px;font-weight:700;opacity:.92;margin-top:2px}
+.btn.green{background:#3fb86a;box-shadow:0 6px 0 #2a8f4d}.btn.green:active{box-shadow:0 2px 0 #2a8f4d}
+.btn.blue{background:#4d9bff;box-shadow:0 6px 0 #2f73cf}.btn.blue:active{box-shadow:0 2px 0 #2f73cf}
+.btn.ghost{background:#fff;color:#a0642e;box-shadow:0 0 0 3px #efc894 inset;font-size:17px;padding:11px}
+.btn.ghost:active{transform:translateY(2px);box-shadow:0 0 0 3px #efc894 inset}
+.best{font-size:16px;color:#a0642e;margin-top:14px;font-weight:700}
+.big{font-size:54px;font-weight:900;color:#e2562f;line-height:1.1;margin:4px 0}
+.row{display:flex;gap:10px}.row .btn{flex:1}
+#newRec{display:none;font-size:18px;font-weight:900;color:#fff;background:#ff5a7a;border-radius:99px;padding:4px 14px;margin:4px auto 0;width:max-content;animation:wig .5s infinite alternate}
+@keyframes wig{from{transform:rotate(-3deg) scale(1)}to{transform:rotate(3deg) scale(1.08)}}
+#maxRow{display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;color:#8a5a2e;font-weight:700;margin-top:6px}
+#maxCv{width:44px;height:44px}
+#bPause{position:fixed;z-index:4;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.85);color:#a0642e;font-size:20px;font-weight:900;
+  box-shadow:0 3px 0 rgba(120,70,20,.25);display:none;cursor:pointer;padding:0;line-height:44px}
+#bPause.on{display:block}
+#bPause.solo{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right))}
+#bPause.vs{top:50%;left:50%;transform:translate(-50%,-50%)}
+@media (max-height:560px){h1{font-size:26px}#titleRow{height:40px}.sub{font-size:13px;margin:4px 0 8px}.btn{padding:10px;font-size:18px;margin-top:8px}.card{padding:14px 16px}.big{font-size:40px}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<button id="bPause" aria-label="暫停">❚❚</button>
+
+<div class="ov on" id="sMenu">
+  <div class="card">
+    <h1>水果合合樂</h1>
+    <canvas id="titleRow"></canvas>
+    <div class="sub">點一下放水果，<b>一樣的水果</b>碰在一起會變大！<br>超過紅線就結束，挑戰合出大西瓜！</div>
+    <button class="btn green" id="bCont" style="display:none">接著玩<small id="contInfo"></small></button>
+    <button class="btn" id="bSolo">一個人玩</button>
+    <button class="btn blue" id="bVs">兩人對戰<small>同一台一起玩，先滿出來的人輸</small></button>
+    <div class="best">最高分　<span id="menuBest">0</span></div>
+    <button class="btn ghost" id="bHome">← 回遊戲首頁</button>
+  </div>
+</div>
+
+<div class="ov dim" id="sVsHelp">
+  <div class="card">
+    <h2>兩人對戰</h2>
+    <div class="sub" id="vsHelpTxt"></div>
+    <button class="btn blue" id="bVsGo">開始！</button>
+    <button class="btn ghost" id="bVsBack">返回</button>
+  </div>
+</div>
+
+<div class="ov dim" id="sPause">
+  <div class="card">
+    <h2>休息一下</h2>
+    <button class="btn green" id="bResume">繼續玩</button>
+    <button class="btn" id="bRestart">重新開始</button>
+    <button class="btn ghost" id="bSound">聲音：開</button>
+    <button class="btn ghost" id="bQuit">回主選單</button>
+  </div>
+</div>
+
+<div class="ov dim" id="sOver">
+  <div class="card">
+    <h2 id="overTitle">結束囉！</h2>
+    <div id="newRec">新紀錄！</div>
+    <div class="big" id="overScore">0</div>
+    <div class="sub" id="overInfo" style="margin:0"></div>
+    <div id="maxRow"><span>最大的水果</span><canvas id="maxCv" width="88" height="88"></canvas><span id="maxName"></span></div>
+    <div class="row"><button class="btn green" id="bAgain">再玩一次</button></div>
+    <button class="btn ghost" id="bOverMenu">回主選單</button>
+  </div>
+</div>
+
+<script type="module" src="js/fruit.js?v=1"></script>
+</body>
+</html>
