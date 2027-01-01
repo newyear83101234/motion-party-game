@@ -64,6 +64,7 @@ const cardKpopImg = new Image(); cardKpopImg.src = "IMAGE/sprites/card_kpop.jpg"
 const menuBgImg = new Image(); menuBgImg.src = "IMAGE/menu_bg.jpg"; // 首頁明亮夢幻背景(疊在卡片下層、JPEG壓縮)
 const cardZhuyinImg = new Image(); cardZhuyinImg.src = "IMAGE/sprites/card_zhuyin.jpg"; // 注音小遊戲卡(獨立頁 zhuyin.html、手指點非體感)
 const cardFruitImg = new Image(); cardFruitImg.src = "IMAGE/sprites/card_fruit.jpg";   // 水果合合樂卡(獨立頁 fruit.html、手指點非體感)
+const cardPoseImg = new Image(); cardPoseImg.src = "IMAGE/sprites/card_pose.jpg";     // 姿勢模仿秀卡(獨立頁 pose-photo.html、拍照比姿勢)
 const cardSudokuImg = new Image(); cardSudokuImg.src = "IMAGE/sprites/card_sudoku.jpg"; // 數獨小森林卡(獨立頁 sudoku.html、手指點非體感)
 const cardRedlightImg = new Image(); cardRedlightImg.src = "IMAGE/sprites/card_redlight.jpg"; // 一二三木頭人卡(盲盒3D插畫、載入失敗時退程式漸層佔位卡)
 const runnerFirstImg = new Image(); runnerFirstImg.src = "IMAGE/runner_bg_first.png"; // 影片第一幀（影片還沒播時當墊檔、街景一致）
@@ -152,7 +153,7 @@ let stage = 1, killCount = 0, bossActive = false, boss = null, bossHitCd = 0, bo
 let currentGame = "whack";          // 目前遊戲："whack"（打怪）| "dodge"（躲避）
 let meteors = [], dodgeInvuln = 0, stars = [], starTimer = 0; // 躲避：隕石 / 無敵 / 星星 / 星星計時
 let floatTexts = [];                // 飄分數文字（+1 / +5 往上飄）
-let bestWhack = 0, bestDodge = 0, bestPvz = 0, bestKpop = 0, bestRedlight = 0, bestZhuyin = 0, bestSudoku = 0, bestFruit = 0;   // 最高分（localStorage）
+let bestWhack = 0, bestDodge = 0, bestPvz = 0, bestKpop = 0, bestRedlight = 0, bestZhuyin = 0, bestSudoku = 0, bestFruit = 0, bestPose = 0;   // 最高分（localStorage）
 // 植物大戰殭屍（pvz：比動作擋殭屍）狀態
 let pvzTarget = null; // runner 用：目前要擺的姿勢（舊守家版其餘狀態已隨死碼移除）
 // 往前衝 runner 狀態（第三遊戲現用）
@@ -206,6 +207,7 @@ function lsGet(k) { try { return +(localStorage.getItem(k) || 0); } catch (e) { 
 function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
 bestWhack = lsGet("best_whack"); bestDodge = lsGet("best_dodge"); bestPvz = lsGet("best_pvz"); bestKpop = lsGet("best_kpop"); bestRedlight = lsGet("best_redlight"); bestZhuyin = lsGet("zy" + (lsGet("zy_slot") || 1) + "_stars") || lsGet("zy_stars"); // 注音小島目前玩家的累積星星（2026-10-10 起分三個存檔位 zy1~3_stars；舊版 zy_stars 當備援）
 try { bestFruit = Math.max(0, JSON.parse(localStorage.getItem("fm_best") || "0") | 0); } catch (e) { bestFruit = 0; }   // 水果合合樂最高分
+try { const pp = JSON.parse(localStorage.getItem("pp_best") || "{}"); for (const k in pp || {}) { const s = pp[k] | 0; bestPose += s >= 85 ? 3 : s >= 65 ? 2 : s >= 40 ? 1 : 0; } } catch (e) { bestPose = 0; }   // 姿勢模仿秀：各姿勢最高星星加總
 try { const sd = JSON.parse(localStorage.getItem("sudokuKids.v2") || "{}"); for (const k in (sd && sd.stars) || {}) bestSudoku += sd.stars[k] | 0; } catch (e) { bestSudoku = 0; }   // 數獨小森林累積星星
 playerMode = lsGet("player_mode") === 1 ? "duo" : "solo";
 superUsedEver = lsGet("super_used") === 1;
@@ -466,7 +468,7 @@ async function startKpopSong() {
   kpDanceVid.style.display = "block";
   kpDanceVid.play().catch(() => {});
 }
-function pickGame(g) { if (g === "zhuyin") { location.href = "zhuyin.html"; return; } if (g === "sudoku") { location.href = "sudoku.html"; return; } if (g === "fruit") { location.href = "fruit.html"; return; } if (g === "dodge") startDodge(); else if (g === "pvz") startPvz(); else if (g === "kpop") startKpop(); else if (g === "redlight") startRedlight(); else startWhack(); }
+function pickGame(g) { if (g === "zhuyin") { location.href = "zhuyin.html"; return; } if (g === "sudoku") { location.href = "sudoku.html"; return; } if (g === "fruit") { location.href = "fruit.html"; return; } if (g === "pose") { location.href = "pose-photo.html"; return; } if (g === "dodge") startDodge(); else if (g === "pvz") startPvz(); else if (g === "kpop") startKpop(); else if (g === "redlight") startRedlight(); else startWhack(); }
 function togglePlayerMode() {
   playerMode = playerMode === "duo" ? "solo" : "duo";
   lsSet("player_mode", playerMode === "duo" ? 1 : 0);
@@ -1119,8 +1121,8 @@ function drawRedlightPlaying() {
 }
 function menuCards() {
   const tall = H > W;   // 直的拿：改成一排 2 張（一排 4 張會變成細長條）
-  const TOP = tall ? 2 : 4;   // 8卡:橫式上排4+下排4、直式一排2張共4排
-  const cw = W * (tall ? 0.44 : 0.22), ch = H * (tall ? 0.155 : 0.26), gapX = W * (tall ? 0.04 : 0.02), gapY = H * (tall ? 0.02 : 0.03);
+  const TOP = tall ? 2 : 5;   // 9卡:橫式上排5+下排4、直式一排2張共5排(最後一排1張置中)；底部要留給單人/雙人鈕
+  const cw = W * (tall ? 0.44 : 0.178), ch = H * (tall ? 0.125 : 0.26), gapX = W * (tall ? 0.04 : 0.018), gapY = H * (tall ? 0.016 : 0.03);
   const y0 = H * (tall ? 0.14 : 0.18);
   const list = [
     { game: "whack",    bg: cardWhackImg,    border: "rgba(90,170,255,0.95)",  best: bestWhack },
@@ -1131,6 +1133,7 @@ function menuCards() {
     { game: "zhuyin",   bg: cardZhuyinImg,   border: "rgba(255,200,60,0.95)",  best: bestZhuyin,   ph: { c0: "#1b4fa0", c1: "#8fd3ff", icon: "ㄅㄆㄇ" } },
     { game: "sudoku",   bg: cardSudokuImg,   border: "rgba(255,150,90,0.95)",  best: bestSudoku,   ph: { c0: "#8a5a2b", c1: "#f6d59a", icon: "123" } },
     { game: "fruit",    bg: cardFruitImg,    border: "rgba(255,120,90,0.95)",  best: bestFruit,    ph: { c0: "#ff9a5a", c1: "#ffe2a8", icon: "🍉" } },
+    { game: "pose",     bg: cardPoseImg,     border: "rgba(60,200,175,0.95)",  best: bestPose,     ph: { c0: "#1fae98", c1: "#cfeee6", icon: "📸" } },
   ];
   return list.map((c, i) => {
     const row = Math.floor(i / TOP), n = Math.min(TOP, list.length - row * TOP), k = i - row * TOP;

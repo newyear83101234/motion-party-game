@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#cfeee6">
+<title>姿勢模仿秀</title>
+<link rel="modulepreload" href="js/posephoto-core.js?v=2">
+<link rel="modulepreload" href="js/posephoto.js?v=2">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#cfeee6;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  font-family:"Arial Rounded MT Bold","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;color:#24504a}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+.scr{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;
+  padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom));
+  background:radial-gradient(120% 80% at 50% 38%,#f4fffb 0%,#cfeee6 55%,#a9dccf 100%)}
+.scr.on{display:flex}
+h1{margin:4px 0 0;font-size:clamp(30px,9vw,44px);letter-spacing:3px;color:#ff6b4a;text-shadow:0 3px 0 #fff,0 6px 0 rgba(36,80,74,.12)}
+h2{margin:6px 0 0;font-size:clamp(24px,7vw,32px);color:#ff6b4a;text-shadow:0 2px 0 #fff}
+.sub{font-size:15px;line-height:1.5;color:#3f7a70;margin:6px 0 0;text-align:center}
+.tiny{font-size:12.5px;color:#4f8a80;text-align:center;margin-top:10px}
+.stage{flex:1;min-height:0;width:100%;position:relative;display:flex;align-items:center;justify-content:center}
+.stage canvas{width:100%;height:100%;display:block}
+.btn{display:block;width:min(100%,360px);border-radius:20px;padding:15px 12px;margin:10px auto 0;font-size:22px;font-weight:900;color:#fff;
+  background:#ff7a59;box-shadow:0 6px 0 #d9542f;transition:transform .06s,box-shadow .06s}
+.btn:active{transform:translateY(4px);box-shadow:0 2px 0 #d9542f}
+.btn small{display:block;font-size:12.5px;font-weight:700;opacity:.92;margin-top:1px}
+.btn.teal{background:#1fae98;box-shadow:0 6px 0 #14806f}.btn.teal:active{box-shadow:0 2px 0 #14806f}
+.btn.blue{background:#4d9bff;box-shadow:0 6px 0 #2f73cf}.btn.blue:active{box-shadow:0 2px 0 #2f73cf}
+.btn.ghost{background:#fff;color:#2c7568;box-shadow:0 0 0 3px #8fd2c4 inset;font-size:17px;padding:12px}
+.btn.ghost:active{transform:translateY(2px)}
+.row{display:flex;gap:10px;width:min(100%,360px);margin:0 auto}
+.row .btn{flex:1;margin-top:10px;font-size:clamp(17px,5.2vw,22px);white-space:nowrap;padding-left:6px;padding-right:6px}
+.top{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:8px}
+.ic{flex:none;width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 3px 0 rgba(36,80,74,.18);font-size:20px;display:flex;align-items:center;justify-content:center}
+.ic.hid{visibility:hidden}
+.pname{font-size:clamp(26px,8vw,36px);font-weight:900;color:#24504a;margin:0;text-align:center}
+.plv{font-size:15px;color:#3f7a70;text-align:center;margin-top:2px;min-height:22px;font-weight:700}
+/* 多人設定 */
+.nrow{display:flex;gap:12px;justify-content:center;margin:18px 0 6px}
+.nbtn{width:84px;height:96px;border-radius:20px;background:#fff;box-shadow:0 5px 0 rgba(36,80,74,.18);font-size:30px;font-weight:900;line-height:1.15}
+.nbtn small{display:block;font-size:14px}
+.nbtn.sel{background:#ffe9a8;box-shadow:0 5px 0 #e0b84a, 0 0 0 4px #ffb703 inset}
+#pList{font-size:26px;letter-spacing:6px;min-height:40px;text-align:center}
+/* 拍照畫面 */
+#sCam{padding:0;background:#000}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#vid.mir{transform:scaleX(-1)}
+#cvGhost{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.camTop{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;
+  padding:max(12px,env(safe-area-inset-top)) 14px 10px;z-index:6}
+.camTip{position:absolute;left:0;right:0;top:calc(max(12px,env(safe-area-inset-top)) + 4px);min-height:44px;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-size:16px;font-weight:900;
+  text-shadow:0 1px 4px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.6);z-index:3;padding:0 64px;line-height:1.3}
+#cvCoach{position:absolute;left:12px;bottom:calc(max(20px,env(safe-area-inset-bottom)) + 104px);width:24vmin;max-width:120px;aspect-ratio:104/126;z-index:3;pointer-events:none;
+  filter:drop-shadow(0 3px 8px rgba(0,0,0,.5))}
+.camBot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;align-items:center;
+  padding:16px 14px max(20px,env(safe-area-inset-bottom));z-index:3;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.cbtn{width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.92);font-size:13px;font-weight:900;color:#24504a;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.cbtn b{font-size:21px}
+#bShot{width:84px;height:84px;border-radius:50%;background:#fff;box-shadow:0 0 0 5px rgba(255,255,255,.45),inset 0 0 0 5px #ff7a59}
+#bShot:active{transform:scale(.93)}
+#cnt{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:42vmin;font-weight:900;color:#fff;text-shadow:0 6px 30px rgba(0,0,0,.7);z-index:4;pointer-events:none}
+#cnt.on{display:flex}#cnt span{animation:cpop .9s ease-out}
+@keyframes cpop{from{transform:scale(1.6);opacity:.2}30%{opacity:1}to{transform:scale(.8);opacity:.85}}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:7}
+#flash.go{animation:fl .35s}@keyframes fl{from{opacity:.9}to{opacity:0}}
+#camErr{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:60px 24px 24px;background:#24504a;color:#fff;text-align:center;z-index:5;overflow:auto}
+#camErr.on{display:flex}#camErr p{font-size:18px;line-height:1.6;margin:0 0 6px}
+#sCam.err .camBot,#sCam.err #bFlip,#sCam.err .camTip,#sCam.err #cvCoach,#sCam.err #cvGhost{display:none}
+/* 分數畫面 */
+.photoWrap{position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;margin-top:4px}
+#cvPhoto{max-width:100%;max-height:100%;border-radius:18px;border:5px solid #fff;box-shadow:0 8px 24px rgba(36,80,74,.28);background:#9cc}
+#cvMini{position:absolute;right:0;bottom:0;width:30%;max-width:130px;aspect-ratio:104/126;filter:drop-shadow(0 4px 8px rgba(36,80,74,.45))}
+.scoreBox{text-align:center;min-height:132px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#scNum{font-size:clamp(56px,18vw,84px);font-weight:900;color:#ff6b4a;line-height:1;text-shadow:0 4px 0 #fff}
+#scNum small{font-size:.38em;margin-left:3px;color:#d9542f}
+#scNum.low{font-size:clamp(34px,10vw,46px);color:#7fa8a0;text-shadow:0 2px 0 #fff}#scNum.low small{color:#7fa8a0}
+#scStars{font-size:34px;letter-spacing:4px;height:42px}
+#scStars i{font-style:normal;display:inline-block;opacity:.22;filter:grayscale(1)}
+#scStars i.on{opacity:1;filter:none;animation:spop .45s cubic-bezier(.2,1.8,.4,1)}
+@keyframes spop{from{transform:scale(.2) rotate(-40deg)}to{transform:none}}
+#scTxt{font-size:22px;font-weight:900;color:#24504a;margin-top:2px}
+#scHint{font-size:16px;font-weight:700;color:#d9542f;min-height:22px;margin-top:2px}
+#newBest{display:none;font-size:15px;font-weight:900;color:#fff;background:#ff5a7a;border-radius:99px;padding:3px 12px;margin-top:4px}
+.spin{width:54px;height:54px;border-radius:50%;border:6px solid #fff;border-top-color:#ff7a59;animation:sp 0.9s linear infinite;margin:8px auto}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* 選姿勢 / 結算 */
+#sPick,#sEnd{overflow:auto;-webkit-overflow-scrolling:touch}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%;max-width:520px;margin-top:10px;padding-bottom:16px}
+.cell{background:#fffdf6;border-radius:16px;padding:6px 4px 8px;box-shadow:0 4px 0 rgba(36,80,74,.16);text-align:center}
+.cell canvas{width:100%;aspect-ratio:104/126;display:block}
+.cell .n{font-size:14.5px;font-weight:900}.cell .s{font-size:12px;height:16px;color:#d9542f}
+#endBig{font-size:clamp(40px,13vw,60px);font-weight:900;color:#ff6b4a;text-shadow:0 3px 0 #fff;margin-top:6px;text-align:center;line-height:1.15}
+#endTitle{font-size:22px;font-weight:900;margin-top:4px;text-align:center}
+#endList{width:min(100%,400px);margin:12px auto 4px;display:flex;flex-direction:column;gap:8px}
+.erow{display:flex;align-items:center;gap:8px;background:#fffdf6;border-radius:16px;padding:10px 14px;box-shadow:0 3px 0 rgba(36,80,74,.14);font-size:18px;font-weight:900}
+.erow .g{flex:1;text-align:left}.erow .t{font-size:13px;color:#3f7a70;font-weight:700}.erow .p{color:#d9542f;white-space:nowrap}
+.erow.win{background:#fff3c4;box-shadow:0 3px 0 #e0b84a}
+/* 離開確認 */
+#ovQuit{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(20,50,46,.55);z-index:20;padding:20px}
+#ovQuit.on{display:flex}
+#ovQuit .card{width:min(92vw,340px);background:#fffdf6;border-radius:24px;padding:20px 18px 18px;text-align:center;font-size:20px;font-weight:900}
+@media (orientation:landscape){
+  #sPose,#sScore{flex-direction:row;flex-wrap:wrap;align-content:center;justify-content:center;gap:0 18px}
+  #sPose .top,#sScore .top{width:100%}
+  #sPose .stage,#sScore .photoWrap{flex:1 1 40%;height:calc(100% - 50px)}
+  .side{flex:1 1 40%;max-width:380px;display:flex;flex-direction:column;justify-content:center}
+  .grid{grid-template-columns:repeat(5,1fr);max-width:900px}
+  #sHome .stage{min-height:60px}
+  #cvCoach{bottom:auto;top:calc(max(12px,env(safe-area-inset-top)) + 56px)}
+}
+</style>
+</head>
+<body>
+<!-- 首頁 -->
+<section class="scr on" id="sHome">
+  <div class="top"><a class="ic" href="index.html" aria-label="回遊戲首頁" style="text-decoration:none">🏠</a><button class="ic" id="bSnd" aria-label="聲音開關">🔊</button></div>
+  <h1>姿勢模仿秀</h1>
+  <p class="sub">擺出跟紙板洞洞一樣的姿勢<br>請人幫你拍一張，看看有多像！</p>
+  <div class="stage"><canvas id="cvHome"></canvas></div>
+  <button class="btn" id="bFree">自由玩</button>
+  <div class="row"><button class="btn teal" id="bStage">闖關<small>連續 5 關</small></button><button class="btn blue" id="bParty">多人比分<small>輪流拍，比誰像</small></button></div>
+  <p class="tiny">照片只在這支手機裡比對，不會傳到網路上</p>
+</section>
+
+<!-- 多人設定 -->
+<section class="scr" id="sParty">
+  <div class="top"><button class="ic" data-go="sHome" aria-label="回上一頁">←</button><span></span><span style="width:44px"></span></div>
+  <h2>幾個人一起比？</h2>
+  <div class="nrow"><button class="nbtn" data-n="2">2<small>個人</small></button><button class="nbtn" data-n="3">3<small>個人</small></button><button class="nbtn" data-n="4">4<small>個人</small></button></div>
+  <div id="pList"></div>
+  <p class="sub">一共 3 回合，每回合大家擺同一個姿勢<br>輪流當模特兒和攝影師，最後看誰星星最多</p>
+  <div class="stage"></div>
+  <button class="btn" id="bPartyGo">開始！</button>
+</section>
+
+<!-- 看姿勢 -->
+<section class="scr" id="sPose">
+  <div class="top"><button class="ic" id="bPoseBack" aria-label="回上一頁">←</button><div class="plv" id="pBest"></div><button class="ic" id="bPick" aria-label="選姿勢">☰</button></div>
+  <div class="stage"><canvas id="cvPose"></canvas></div>
+  <div class="side">
+    <p class="pname" id="pName"></p>
+    <div class="plv" id="pLv"></div>
+    <button class="btn" id="bCam">📷 擺好了，拍照！</button>
+    <button class="btn ghost" id="bNextPose">換一個姿勢</button>
+  </div>
+</section>
+
+<!-- 拍照 -->
+<section class="scr" id="sCam">
+  <video id="vid" playsinline muted autoplay></video>
+  <canvas id="cvGhost"></canvas>
+  <canvas id="cvCoach"></canvas>
+  <div class="camTop"><button class="ic" id="bCamBack" aria-label="回上一頁">←</button><button class="ic" id="bFlip" aria-label="換前後鏡頭">🔄</button></div>
+  <div class="camTip" id="camTip"></div>
+  <div id="cnt"></div><div id="flash"></div>
+  <div id="camErr">
+    <p>鏡頭打不開</p>
+    <p style="font-size:15px;opacity:.85">可以改用手機內建相機拍，或從相簿選一張</p>
+    <button class="btn" id="bSysCam">用手機相機拍</button>
+    <button class="btn teal" id="bAlbum2">從相簿選</button>
+  </div>
+  <div class="camBot">
+    <button class="cbtn" id="bAlbum" aria-label="從相簿選照片"><b>🖼️</b>相簿</button>
+    <button id="bShot" aria-label="拍照"></button>
+    <button class="cbtn" id="bTimer" aria-label="倒數計時"><b>⏱</b><span id="tLab"></span></button>
+  </div>
+</section>
+
+<!-- 分數 -->
+<section class="scr" id="sScore">
+  <div class="top"><button class="ic" id="bScoreBack" aria-label="回上一頁">←</button><div class="plv" id="scPose"></div><span style="width:44px"></span></div>
+  <div class="photoWrap"><canvas id="cvPhoto"></canvas><canvas id="cvMini"></canvas></div>
+  <div class="side">
+    <div class="scoreBox" id="scBox">
+      <div id="scWait"><div class="spin"></div><div id="scWaitTxt" style="font-size:17px;font-weight:700">比對中…</div></div>
+      <div id="scDone" style="display:none">
+        <div id="scNum">0<small>分</small></div>
+        <div id="scStars"><i>⭐</i><i>⭐</i><i>⭐</i></div>
+        <div id="scTxt"></div><div id="scHint"></div><div id="newBest">新紀錄！</div>
+      </div>
+      <div id="scFail" style="display:none"><div style="font-size:44px">🙈</div><div id="scFailTxt" style="font-size:19px;font-weight:900;line-height:1.5"></div></div>
+    </div>
+    <div class="row"><button class="btn teal" id="bRetry">再拍一次</button><button class="btn" id="bNext">下一個</button></div>
+  </div>
+</section>
+
+<!-- 選姿勢 -->
+<section class="scr" id="sPick">
+  <div class="top"><button class="ic" data-go="sPose" aria-label="回上一頁">←</button><b style="font-size:22px">選一個姿勢</b><span style="width:44px"></span></div>
+  <div class="grid" id="grid"></div>
+</section>
+
+<!-- 結算 -->
+<section class="scr" id="sEnd">
+  <h2 id="endHead"></h2>
+  <div id="endBig"></div>
+  <div id="endTitle"></div>
+  <div id="endList"></div>
+  <div style="flex:1"></div>
+  <button class="btn" id="bAgain">再玩一次</button>
+  <button class="btn ghost" id="bEndHome">回首頁</button>
+</section>
+
+<div id="ovQuit"><div class="card">要離開嗎？<br><span style="font-size:15px;font-weight:700;color:#3f7a70">這一局的分數不會留下來</span>
+  <div class="row"><button class="btn teal" id="bQuitNo">繼續玩</button><button class="btn" id="bQuitYes">離開</button></div></div></div>
+
+<input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fAlbum" accept="image/*" hidden>
+<script type="module" src="js/posephoto.js?v=2"></script>
+</body>
+</html>
