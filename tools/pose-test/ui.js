@@ -213,6 +213,141 @@ const VIEWS = { phone: [390, 844], small: [360, 640], tablet: [820, 1180], phone
     await ctx.close();
   }
 
+  // ===== 64 個姿勢：分類、隨機、蹲與地板姿勢的畫面 =====
+  {
+    const { ctx, p } = await open(browser, "phone");
+    await p.tap("#bFree"); await p.waitForTimeout(300);
+    const seen = new Set([await p.evaluate(() => __pp.pose)]);
+    for (let i = 0; i < 30; i++) { await p.tap("#bNextPose"); seen.add(await p.evaluate(() => __pp.pose)); }
+    const cats = await p.evaluate((ids) => [...new Set(ids.map((id) => __pp.core.poseById(id).cat))], [...seen]);
+    check("隨機換 30 次：每次都不一樣、站蹲地板都抽得到", seen.size === 31 && cats.length === 3, seen.size + " 個／" + cats.join(","));
+    await p.tap("#bPick"); await p.waitForTimeout(400);
+    const all = await p.$$eval("#grid .cell", (a) => a.length);
+    check("選姿勢：全部 64 個", all === 64, "" + all);
+    const per = {};
+    for (const c of ["stand", "squat", "floor"]) { await p.tap(`#tabs .tab[data-cat="${c}"]`); await p.waitForTimeout(250); per[c] = await p.$$eval("#grid .cell", (a) => a.length); if (c === "floor") await shot(p, "pick-floor"); }
+    const want = await p.evaluate(() => { const o = {}; for (const q of __pp.core.POSES) o[q.cat] = (o[q.cat] || 0) + 1; return o; });
+    check("選姿勢：站著／蹲著／地板分頁各自只列那一類", per.stand === want.stand && per.squat === want.squat && per.floor === want.floor && per.stand + per.squat + per.floor === 64, JSON.stringify(per));
+    check("選姿勢：分頁按鈕在畫面內", await insideView(p, "#tabs .tab"));
+    await p.evaluate(() => [...document.querySelectorAll("#grid .cell")].find((c) => c.textContent.includes("小狗")).click()); await p.waitForTimeout(600);
+    check("地板姿勢：標示「地板」和怎麼拍", (await txt(p, "pLv")).includes("地板") && (await txt(p, "pLv")).includes("側面") && (await painted(p, "cvPose")), await txt(p, "pLv"));
+    await shot(p, "floor-01-pose");
+    await p.tap("#bCam"); await p.waitForFunction(() => document.getElementById("vid").videoWidth > 0, null, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(500); await shot(p, "floor-02-camera");
+    check("地板姿勢：拍照頁提醒從側面拍、有對位紙板", (await txt(p, "camTip")).includes("側面") && (await painted(p, "cvGhost")));
+    let r = await upload(p, T_POSE);
+    check("站著的人 × 小狗（趴）→ 低分", r.ok && r.score <= 20, JSON.stringify(r));
+    await p.evaluate(() => __pp.setPose("sq_t")); await p.waitForTimeout(500); await shot(p, "squat-01-pose");
+    check("蹲的姿勢：標示「蹲著」", (await txt(p, "pLv")).includes("蹲著") && (await painted(p, "cvPose")), await txt(p, "pLv"));
+    r = await upload(p, T_POSE);
+    check("站著擺 T 字 × 蹲著 T 字 → 低分，提示再蹲低", r.ok && r.score <= 15 && /蹲低/.test(r.hint), JSON.stringify(r));
+    await p.waitForTimeout(2200); await shot(p, "squat-02-score");
+    for (const id of ["fly", "lunge", "chair", "sq_up", "cave"]) {
+      await p.evaluate((i) => __pp.setPose(i), id); r = await upload(p, HIPS);
+      check(`站著叉腰 × ${await p.evaluate((i) => __pp.core.poseById(i).name, id)} → 0 顆星`, r.ok ? r.stars === 0 : true, JSON.stringify(r));
+    }
+    await ctx.close();
+  }
+
+  // ===== 拍完看照片、存到相簿、之後再看上一張 =====
+  {
+    const { ctx, p } = await open(browser, "phone");
+    const sent = []; p.on("request", (q) => { if (q.method() !== "GET") sent.push(q.method() + " " + q.url().slice(0, 80)); });
+    await p.evaluate(() => __pp.setPose("tpose")); await p.waitForTimeout(300);
+    check("還沒拍之前沒有「上一張」", !(await shown(p, "bLastP")));
+    const r = await upload(p, T_POSE); await p.waitForTimeout(2600);
+    check("分數頁有「看照片・存相簿」按鈕，在畫面內", (await shown(p, "bView")) && (await insideView(p, "#bView")));
+    await p.tap("#cvPhoto"); await p.waitForTimeout(400); await shot(p, "view-01-open");
+    const v1 = await p.evaluate(() => ({ on: document.getElementById("ovView").classList.contains("on"), w: document.getElementById("vwImg").naturalWidth, h: document.getElementById("vwImg").naturalHeight, cap: document.getElementById("vwCap").textContent, hint: document.getElementById("vwHint").textContent }));
+    check("點照片 → 打開大圖，是沒有畫線的原照片，標題有姿勢和分數", v1.on && v1.w >= 300 && v1.h > v1.w && v1.cap.includes("T 字站") && v1.cap.includes(r.score + " 分"), JSON.stringify(v1));
+    check("大圖頁：存相簿、關閉按鈕在畫面內", await insideView(p, "#ovView button"));
+    const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 15000 }), p.tap("#bSave")]);
+    const saved = path.join(OUT, "_saved.jpg"); await dl.saveAs(saved);
+    const buf = fs.readFileSync(saved);
+    check("存到相簿（安卓／電腦）→ 真的下載到一張 JPEG，檔名有姿勢和時間", /^姿勢模仿秀-T 字站-\d{8}-\d{6}\.jpg$/.test(dl.suggestedFilename()) && buf.length > 8000 && buf[0] === 0xff && buf[1] === 0xd8, dl.suggestedFilename() + " " + buf.length + " bytes");
+    await p.waitForTimeout(200);
+    check("存好有提示說存在哪裡", (await p.evaluate(() => document.getElementById("toast").classList.contains("on"))) && (await txt(p, "toast")).includes("下載"), await txt(p, "toast"));
+    await p.tap("#bVwClose"); await p.waitForTimeout(200);
+    check("關閉 → 回到分數頁", !(await p.evaluate(() => document.getElementById("ovView").classList.contains("on"))) && (await state(p)) === "sScore");
+    await p.tap("#bNext"); await p.waitForTimeout(400); await shot(p, "view-02-pose-thumb");
+    const th = await p.evaluate(() => ({ s: __pp.state, bg: getComputedStyle(document.getElementById("bLastP")).backgroundImage.startsWith("url(") }));
+    check("進到下一題後：看姿勢頁有「上一張」縮圖，在畫面內", th.s === "sPose" && th.bg && (await shown(p, "bLastP")) && (await insideView(p, "#bLastP")), JSON.stringify(th));
+    await p.tap("#bLastP"); await p.waitForTimeout(300);
+    check("點「上一張」→ 看得到剛剛那張（標題還是 T 字站和分數）", await p.evaluate((s) => document.getElementById("ovView").classList.contains("on") && document.getElementById("vwCap").textContent.includes("T 字站") && document.getElementById("vwCap").textContent.includes(s + " 分"), r.score));
+    await p.evaluate(() => document.getElementById("ovView").click()); await p.waitForTimeout(200);   // 點照片外面的暗處也能關
+    check("點暗處也能關閉", !(await p.evaluate(() => document.getElementById("ovView").classList.contains("on"))));
+    await p.tap("#bCam"); await p.waitForFunction(() => document.getElementById("vid").videoWidth > 0, null, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(400); await shot(p, "view-03-camera-thumb");
+    check("拍照頁也有「上一張」，按鈕都在畫面內、快門在正中間", (await shown(p, "bLastC")) && (await insideView(p, "#sCam .camTop button, #sCam .camBot button")) && (await p.evaluate(() => { const r = document.getElementById("bShot").getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - innerWidth / 2) < 3; })));
+    await p.tap("#bLastC"); await p.waitForTimeout(300);
+    check("拍照頁點「上一張」→ 打開大圖", await p.evaluate(() => document.getElementById("ovView").classList.contains("on")));
+    await p.tap("#bVwClose"); await p.waitForTimeout(150);
+    const rf = await upload(p, BLANK); await p.waitForTimeout(300);
+    await p.tap("#bView"); await p.waitForTimeout(300);
+    check("沒比對到人的那張也能看", !rf.ok && (await txt(p, "vwCap")).includes("沒有比對到"), await txt(p, "vwCap"));
+    await p.tap("#bVwClose"); await p.waitForTimeout(200);
+    // 里維：手機按「返回」是關大圖，不是離開整頁
+    await p.tap("#bView"); await p.waitForTimeout(300);
+    await p.goBack(); await p.waitForTimeout(400);
+    check("看大圖時按手機的返回 → 只關大圖，還在分數頁", (await p.evaluate(() => typeof __pp === "object" && __pp.state === "sScore" && !document.getElementById("ovView").classList.contains("on"))));
+    // 里維：選到打不開的檔案時，不能點出上一張（別人的照片、舊分數）
+    const rb = await upload(p, BROKEN); await p.waitForTimeout(200);
+    await p.evaluate(() => document.getElementById("cvPhoto").click()); await p.waitForTimeout(200);
+    check("打不開的檔案 → 沒有看照片鈕、點照片也不會跳出上一張", !rb.ok && !(await shown(p, "bView")) && !(await p.evaluate(() => document.getElementById("ovView").classList.contains("on"))));
+    // 里維：倒數中點「上一張」不能打開（不然時間到會把正在看的那張換掉）
+    await p.evaluate(() => __pp.setPose("tpose")); await upload(p, T_POSE); await p.waitForTimeout(300);
+    await p.evaluate(() => __pp.show("sCam")); await p.waitForFunction(() => document.getElementById("vid").videoWidth > 0, null, { timeout: 15000 }).catch(() => {});
+    await p.evaluate(() => __pp.reset()); await p.tap("#bShot"); await p.waitForTimeout(600);
+    await p.tap("#bLastC"); await p.waitForTimeout(300);
+    check("倒數中點「上一張」→ 不會打開", (await p.evaluate(() => document.getElementById("cnt").classList.contains("on") && !document.getElementById("ovView").classList.contains("on"))));
+    await p.waitForFunction(() => __pp.state === "sScore" && __pp.result, null, { timeout: 90000 });
+    check("照片沒有上傳：整個過程沒有任何往外送資料的連線", sent.length === 0, sent.join(" | "));
+    await ctx.close();
+    // 櫻木：闖關遇到地板題、家裡沒地方趴，可以換一題
+    { const { ctx: c4, p: p4 } = await open(browser, "phone");
+      await p4.tap("#bStage"); await p4.waitForTimeout(300);
+      check("闖關：站著的題目沒有換題鈕", !(await shown(p4, "bNextPose")));
+      await p4.evaluate(() => { __pp.game.list[0] = "dog"; __pp.setPose("dog"); }); await p4.waitForTimeout(300);
+      check("闖關：地板題出現「沒地方趴？換一題」", (await shown(p4, "bNextPose")) && (await txt(p4, "bNextPose")).includes("換一題") && (await insideView(p4, "#sPose button")));
+      await shot(p4, "stage-04-floor-swap");
+      await p4.tap("#bNextPose"); await p4.waitForTimeout(300);
+      const sw = await p4.evaluate(() => { const q = __pp.core.poseById(__pp.pose); return { id: q.id, cat: q.cat, lv: q.lv, inList: __pp.game.list[0] === q.id, uniq: new Set(__pp.game.list).size, bar: document.getElementById("pBest").textContent }; });
+      check("闖關：換到同難度、不用趴的題目，還是第 1 關", sw.cat !== "floor" && sw.lv === 1 && sw.inList && sw.uniq === 5 && sw.bar.includes("第 1／5 關"), JSON.stringify(sw));
+      await c4.close(); }
+    // 里維：LINE／FB 裡面開的小瀏覽器不能下載，不能騙人說存好了
+    { const [w, h] = VIEWS.phone;
+      const c5 = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, permissions: ["camera"],
+        userAgent: "Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36 Line/14.9.0" });
+      const p5 = await c5.newPage(); let dls = 0; p5.on("download", () => dls++);
+      await p5.goto(URL); await p5.waitForTimeout(400);
+      await p5.evaluate(() => __pp.setPose("tpose")); await upload(p5, T_POSE); await p5.waitForTimeout(500);
+      await p5.tap("#bView"); await p5.waitForTimeout(300);
+      const hint5 = await txt(p5, "vwHint"); await p5.tap("#bSave"); await p5.waitForTimeout(500);
+      check("LINE 內建瀏覽器：說明改成長按照片或用 Chrome 開，不假裝存好", hint5.includes("長按") && (await txt(p5, "toast")).includes("長按") && dls === 0, hint5 + "｜" + (await txt(p5, "toast")));
+      await c5.close(); }
+    // 橫式也要按得到
+    { const { ctx: c2, p: p2 } = await open(browser, "phoneLand");
+      await p2.evaluate(() => __pp.setPose("tpose")); await upload(p2, T_POSE); await p2.waitForTimeout(600);
+      await p2.tap("#bView"); await p2.waitForTimeout(300); await shot(p2, "view-04-landscape");
+      check("橫式：大圖頁按鈕在畫面內、照片有顯示", (await insideView(p2, "#ovView button")) && (await p2.evaluate(() => document.getElementById("vwImg").clientHeight > 80)));
+      await c2.close(); }
+    // iPhone：走「分享」選單（測試裡把分享換成假的，確認交出去的是一張 JPEG 檔）
+    { const [w, h] = VIEWS.phone;
+      const c3 = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, permissions: ["camera"],
+        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" });
+      await c3.addInitScript(() => { navigator.canShare = () => true; navigator.share = async (d) => { const f = d.files[0]; window.__shared = { n: d.files.length, type: f.type, name: f.name, size: f.size }; }; });
+      const p3 = await c3.newPage(); p3.on("pageerror", (e) => errs.push("ios PAGEERR " + e.message));
+      let downloads = 0; p3.on("download", () => downloads++);
+      await p3.goto(URL); await p3.waitForTimeout(400);
+      await p3.evaluate(() => __pp.setPose("tpose")); await upload(p3, T_POSE); await p3.waitForTimeout(600);
+      await p3.tap("#bView"); await p3.waitForTimeout(300); await shot(p3, "view-05-iphone");
+      check("iPhone：說明寫要在選單選「儲存影像」", (await txt(p3, "vwHint")).includes("儲存影像"), await txt(p3, "vwHint"));
+      await p3.tap("#bSave"); await p3.waitForTimeout(500);
+      const sh = await p3.evaluate(() => window.__shared);
+      check("iPhone：按存相簿 → 把一張 JPEG 交給分享選單（不是下載）", !!sh && sh.n === 1 && sh.type === "image/jpeg" && /\.jpg$/.test(sh.name) && sh.size > 8000 && downloads === 0, JSON.stringify(sh) + " downloads=" + downloads);
+      await c3.close(); }
+  }
+
   // ===== 各種螢幕：按鈕都在畫面內、夠大 =====
   for (const vn of ["small", "tablet", "phoneLand"]) {
     const { ctx, p } = await open(browser, vn);

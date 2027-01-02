@@ -1,7 +1,7 @@
 // 姿勢模仿秀 — 畫面與流程（看姿勢 → 拍照 → 比對打分 → 再來一次）
 // 三種玩法：自由玩 free、闖關 stage（連續 5 關）、多人比分 party（2～4 人、3 回合）
 // 照片只在這台裝置上處理，不會上傳。
-import * as C from "./posephoto-core.js?v=2";
+import * as C from "./posephoto-core.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -38,19 +38,44 @@ function fitCanvas(cv) {
 
 // ---------- 畫人形 ----------
 // fat：把每一段加粗（鏤空的洞要像真人的輪廓，比木頭人偶胖）
+const FLOOR_Y = 0.425;                                        // 站著時腳踝的高度（蹲的、側面站的都對齊這條地板線）
+const layCache = new Map();
+// 一般姿勢照原位畫；蹲的往下放到地板；側面／地板的姿勢太寬就整個縮小、置中
+function layoutOf(pose) {
+  if (!pose.side && !pose.crouch) return { s: 1, dx: 0, dy: 0 };
+  if (pose.id && layCache.has(pose.id)) return layCache.get(pose.id);
+  const J = C.poseJoints(pose), pts = [J.chest, J.pel, { x: J.head.x - 0.07, y: J.head.y - 0.07 }, { x: J.head.x + 0.07, y: J.head.y + 0.07 }];
+  for (const S of J.side) pts.push(S.elbow, S.wrist, S.knee, S.ankle);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const q of pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+  let L;
+  if (!pose.side) L = { s: 1, dx: 0, dy: FLOOR_Y - Math.max(J.side[0].ankle.y, J.side[1].ankle.y) };
+  else {
+    const pad = 0.06, s = Math.min(1, (FRAME.x1 - FRAME.x0) * 0.98 / (x1 - x0 + pad * 2), (FRAME.y1 - FRAME.y0) * 0.95 / (y1 - y0 + pad * 2));
+    L = { s, dx: -(x0 + x1) / 2 * s, dy: pose.cat === "floor" ? -(y0 + y1) / 2 * s : FLOOR_Y - y1 * s };
+  }
+  if (pose.id) layCache.set(pose.id, L);
+  return L;
+}
 function figureParts(pose, ox, oy, u, fat = 1) {
-  const J = C.poseJoints(pose), T = (q) => ({ x: ox + q.x * u, y: oy + q.y * u }), parts = [];
-  const cap = (a, b, r1, r2, k = "limb") => parts.push({ t: "cap", a: T(a), b: T(b), r1: r1 * u * fat, r2: r2 * u * fat, k });
-  const ball = (c, r) => parts.push({ t: "ball", c: T(c), r: r * u * fat });
+  const L = layoutOf(pose), k = u * L.s * fat, side = !!pose.side;
+  const J = C.poseJoints(pose), T = (q) => ({ x: ox + (q.x * L.s + L.dx) * u, y: oy + (q.y * L.s + L.dy) * u }), parts = [];
+  const cap = (a, b, r1, r2, kind = "limb") => parts.push({ t: "cap", a: T(a), b: T(b), r1: r1 * k, r2: r2 * k, k: kind });
+  const ball = (c, r) => parts.push({ t: "ball", c: T(c), r: r * k });
   const lerp = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
   J.side.forEach((S, i) => {                       // 腳
     const s = i ? 1 : -1;
     cap(S.hip, S.knee, 0.047, 0.037); cap(S.knee, S.ankle, 0.034, 0.024);
-    cap(S.ankle, { x: S.ankle.x + s * 0.05, y: S.ankle.y + 0.014 }, 0.025, 0.021);
+    let toe = { x: S.ankle.x + s * 0.05, y: S.ankle.y + 0.014 };
+    if (side) {   // 側面：小腿直直往下時腳掌朝前（畫的時候一律臉朝右），不然腳掌順著小腿
+      const dx = S.ankle.x - S.knee.x, dy = S.ankle.y - S.knee.y, l = Math.hypot(dx, dy) || 1;
+      toe = dy / l > 0.7 ? { x: S.ankle.x + 0.05, y: S.ankle.y + 0.014 } : { x: S.ankle.x + dx / l * 0.045, y: S.ankle.y + dy / l * 0.045 };
+    }
+    cap(S.ankle, toe, 0.025, 0.021);
     ball(S.knee, 0.036);
   });
   cap(J.side[0].hip, J.side[1].hip, 0.056, 0.056, "body");                    // 骨盆
-  cap(lerp(J.pel, J.chest, 0.8), lerp(J.pel, J.chest, 0.3), 0.1, 0.07, "body"); // 胸
+  cap(lerp(J.pel, J.chest, 0.8), lerp(J.pel, J.chest, 0.3), side ? 0.078 : 0.1, side ? 0.064 : 0.07, "body"); // 胸（側面比較薄）
   cap(J.chest, J.head, 0.024, 0.024);                                          // 脖子
   J.side.forEach((S) => {                          // 手
     cap(S.shoulder, S.elbow, 0.035, 0.028); cap(S.elbow, S.wrist, 0.027, 0.02);
@@ -58,7 +83,7 @@ function figureParts(pose, ox, oy, u, fat = 1) {
     const dx = S.wrist.x - S.elbow.x, dy = S.wrist.y - S.elbow.y, l = Math.hypot(dx, dy) || 1;
     ball({ x: S.wrist.x + dx / l * 0.018, y: S.wrist.y + dy / l * 0.018 }, 0.029);
   });
-  const hf = fat > 1 ? 1 + (fat - 1) * 0.45 : 1;   // 頭不用胖那麼多
+  const hf = (fat > 1 ? 1 + (fat - 1) * 0.45 : 1) * L.s;   // 頭不用胖那麼多
   parts.push({ t: "head", c: T(J.head), rx: 0.056 * u * hf, ry: 0.067 * u * hf, rot: (pose.lean || 0) * Math.PI / 180 });
   return parts;
 }
@@ -167,36 +192,56 @@ function show(id) {
   if (state === "sCam" && id !== "sCam") stopCam();
   if (state === "sScore" && id !== "sScore") runId++;   // 離開分數頁：還在跑的比對、動畫一律作廢
   document.querySelectorAll(".scr").forEach((s) => s.classList.toggle("on", s.id === id));
-  state = id;
+  state = id; closeView();
   if (id === "sPose") renderPoseInfo();
   if (id === "sPick") renderGrid();
   if (id === "sCam") startCam();
 }
 function setPose(id) { pose = C.poseById(id); played.add(pose.id); $("cvPose")._key = ""; }
-function nextPose() {   // 自由玩：先從簡單的出，沒玩過的優先
+const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+let freeN = 0;
+function nextPose(first) {   // 自由玩：隨機出題，沒玩過的優先；一進來的第一題挑正面站著的簡單姿勢
   let pool = C.POSES.filter((p) => !played.has(p.id));
   if (!pool.length) { played = new Set([pose.id]); pool = C.POSES.filter((p) => p.id !== pose.id); }
-  const lv = Math.min(...pool.map((p) => p.lv)); pool = pool.filter((p) => p.lv === lv);
-  setPose(pool[Math.floor(Math.random() * pool.length)].id);
+  if (first) freeN = 0;
+  const narrow = (f) => { const q = pool.filter(f); if (q.length) pool = q; };
+  if (first) narrow((p) => p.lv === 1 && !p.side && !p.crouch);
+  else {
+    if (freeN < 3) narrow((p) => p.lv <= 2 && p.cat !== "floor");   // 前幾題先不出最難的、不用趴地板
+    if (pose.cat === "floor") narrow((p) => p.cat !== "floor");      // 地板題不連著出
+  }
+  freeN++; setPose(rnd(pool).id);
 }
-function pickByLevels(lvs) {   // 依難度各抽一個不重複的姿勢
+function swapStagePose() {   // 闖關遇到地板題、家裡沒地方趴：換一題同難度、不用趴的
+  const pool = C.POSES.filter((p) => p.lv === pose.lv && p.cat !== "floor" && !game.list.includes(p.id));
+  if (!pool.length) return;
+  game.list[game.i] = rnd(pool).id; setPose(game.list[game.i]); renderPoseInfo();
+}
+function pickPlan(plan) {   // plan：[難度, 類別]；依序各抽一個不重複的姿勢，類別抽不到就只看難度
   const used = new Set();
-  return lvs.map((lv) => { const pool = C.POSES.filter((p) => p.lv === lv && !used.has(p.id)); const p = pool[Math.floor(Math.random() * pool.length)]; used.add(p.id); return p.id; });
+  return plan.map(([lv, cat]) => {
+    let pool = C.POSES.filter((p) => p.lv === lv && !used.has(p.id) && (!cat || p.cat === cat));
+    if (!pool.length) pool = C.POSES.filter((p) => p.lv === lv && !used.has(p.id));
+    const p = rnd(pool); used.add(p.id); return p.id;
+  });
 }
-function startFree() { game = { mode: "free" }; played = new Set(); nextPose(); show("sPose"); }
-function startStage() { game = { mode: "stage", list: pickByLevels([1, 1, 2, 2, 3]), i: 0, scores: [0, 0, 0, 0, 0], tries: 0 }; setPose(game.list[0]); show("sPose"); }
+function startFree() { game = { mode: "free" }; played = new Set(); nextPose(true); show("sPose"); }
+// 闖關 5 關：站、蹲、站、地板、隨機，由易到難
+function startStage() { game = { mode: "stage", list: pickPlan([[1, "stand"], [1, "squat"], [2, "stand"], [2, "floor"], [3, null]]), i: 0, scores: [0, 0, 0, 0, 0], tries: 0 }; setPose(game.list[0]); show("sPose"); }
 function startParty(n) {
-  game = { mode: "party", n, rounds: 3, list: pickByLevels([1, 2, 3]), round: 0, turn: 0, total: Array(n).fill(0), stars: Array(n).fill(0) };
+  game = { mode: "party", n, rounds: 3, list: pickPlan([[1, "stand"], [2, "squat"], [3, null]]), round: 0, turn: 0, total: Array(n).fill(0), stars: Array(n).fill(0) };
   setPose(game.list[0]); show("sPose");
 }
 function renderPoseInfo() {
   $("pName").textContent = pose.name;
-  $("pLv").textContent = pose.tip || ["", "簡單", "普通", "有點難"][pose.lv];
+  $("pLv").textContent = C.CAT_LABEL[pose.cat] + "・" + (pose.tip || ["", "簡單", "普通", "有點難"][pose.lv]);
   const free = game.mode === "free", b = best[pose.id];
   $("pBest").textContent = free ? (b != null ? `最高 ${b} 分 ${starStr(C.starsOf(b))}` : "")
     : game.mode === "stage" ? `第 ${game.i + 1}／${game.list.length} 關`
     : `第 ${game.round + 1}／${game.rounds} 回合　輪到 ${who(game.turn)}`;
-  $("bNextPose").style.display = free ? "" : "none";
+  const canSwap = game.mode === "stage" && pose.cat === "floor" && game.tries === 0;
+  $("bNextPose").style.display = free || canSwap ? "" : "none";
+  $("bNextPose").textContent = free ? "🎲 隨機換一個" : "沒地方趴？換一題";
   $("bPick").classList.toggle("hid", !free);
   $("bCam").textContent = game.mode === "party" ? `📷 ${PLAYERS[game.turn].n}擺好了，拍照！` : "📷 擺好了，拍照！";
 }
@@ -221,15 +266,23 @@ function tick(t) {
 }
 
 // ---------- 選姿勢 ----------
+let pickCat = "all"; const cells = new Map();
 function renderGrid() {
   const g = $("grid"); g.innerHTML = "";
+  document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("sel", b.dataset.cat === pickCat));
   for (const p of C.POSES) {
-    const c = document.createElement("button"); c.className = "cell";
-    const cv = document.createElement("canvas"); cv.width = 208; cv.height = 252;
-    drawFigure(cv.getContext("2d"), p, 0, 0, 208, 252, { shadow: false });
-    const n = document.createElement("div"); n.className = "n"; n.textContent = p.name;
-    const s = document.createElement("div"); s.className = "s"; s.textContent = best[p.id] != null ? starStr(C.starsOf(best[p.id])) + " " + best[p.id] + "分" : "";
-    c.append(cv, n, s); c.onclick = () => { setPose(p.id); beep(660, 0.08); show("sPose"); };
+    if (pickCat !== "all" && p.cat !== pickCat) continue;
+    let c = cells.get(p.id);
+    if (!c) {   // 每個姿勢的小圖只畫一次，換分頁時重複用
+      c = document.createElement("button"); c.className = "cell";
+      const cv = document.createElement("canvas"); cv.width = 208; cv.height = 252;
+      drawFigure(cv.getContext("2d"), p, 0, 0, 208, 252, { shadow: false });
+      const n = document.createElement("div"); n.className = "n"; n.textContent = p.name;
+      const s = document.createElement("div"); s.className = "s";
+      c.append(cv, n, s); c.onclick = () => { setPose(p.id); beep(660, 0.08); show("sPose"); };
+      cells.set(p.id, c);
+    }
+    c.lastChild.textContent = best[p.id] != null ? starStr(C.starsOf(best[p.id])) + " " + best[p.id] + "分" : "";
     g.append(c);
   }
 }
@@ -242,7 +295,10 @@ async function startCam() {
   const my = ++camToken;
   counting = false; $("cnt").classList.remove("on");   // 倒數到一半換鏡頭：把倒數收乾淨，快門才不會卡住
   $("camErr").classList.remove("on"); $("sCam").classList.remove("err");
-  $("camTip").textContent = game.mode === "party" ? `輪到 ${who(game.turn)}，站進洞洞裡` : "請他站進洞洞裡，全身都要拍到";
+  const floor = pose.cat === "floor";
+  const how = floor ? "手機打橫，從側面拍，整個人都要拍到" : pose.side ? "請他側面對著鏡頭，整個人都要拍到" : pose.crouch ? "請他蹲進洞洞裡，全身都要拍到" : "請他站進洞洞裡，全身都要拍到";
+  $("camTip").textContent = game.mode === "party" ? `輪到 ${who(game.turn)}　${floor ? "手機打橫，從側面拍" : pose.side ? "側面對著鏡頭" : pose.crouch ? "蹲進洞洞裡" : "站進洞洞裡"}` : how;
+  if (!timerTouched) timerSec = facing === "user" ? (floor ? 10 : 5) : 3;   // 自拍要跑回去擺姿勢；地板題多給一點時間
   setTimer(timerSec); drawGhost(); stopStream();
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no camera api");
@@ -311,7 +367,7 @@ async function onFile(ev) {
   const tok = camToken;
   let cv;
   try { cv = await fileToCanvas(f); }
-  catch (e) { if (state !== "sCam" || tok !== camToken) return; show("sScore"); runId++; clearPhoto(); lastResult = { ok: false, reason: "badfile" }; showFail("這張照片打不開，換一張試試"); return; }
+  catch (e) { if (state !== "sCam" || tok !== camToken) return; show("sScore"); runId++; clearPhoto(); $("bView").classList.add("hid"); lastResult = { ok: false, reason: "badfile" }; showFail("這張照片打不開，換一張試試"); return; }
   if (state !== "sCam" || tok !== camToken) return;   // 解碼期間已經離開拍照頁或按了快門
   runAnalyze(cv);
 }
@@ -340,6 +396,71 @@ function pickPerson(list) {   // 照片裡有好幾個人時，取最大的那�
     const a = (x1 - x0) * (y1 - y0); if (a > bestA) { bestA = a; bestI = i; }
   });
   return bestI < 0 ? null : list[bestI];
+}
+
+// ---------- 剛拍的照片：可以點開看、存到相簿、之後再看上一張 ----------
+// 只放在這一頁的記憶體裡（重新整理就沒了），不上傳
+let lastShot = null, toastT = 0;
+function keepShot(cv, target) {
+  if (lastShot && lastShot.url) URL.revokeObjectURL(lastShot.url);
+  const shot = lastShot = { cv, name: target.name, who: game.mode === "party" ? who(game.turn) : "", res: null, blob: null, url: "" };
+  cv.toBlob((b) => { if (!b) { shot.failed = true; return; } shot.blob = b; if (lastShot === shot) { shot.url = URL.createObjectURL(b); paintThumbs(); } }, "image/jpeg", 0.92);
+  paintThumbs();
+  return shot;
+}
+function paintThumbs() {
+  document.querySelectorAll(".thumb").forEach((b) => { b.classList.toggle("hid", !lastShot); b.style.backgroundImage = lastShot && lastShot.url ? `url(${lastShot.url})` : ""; });
+  $("bView").classList.toggle("hid", !lastShot);
+}
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+// LINE、FB、IG 裡面點連結開的小瀏覽器：多半不能下載，按了也不會有檔案
+const inApp = ["Line/", "FBAN", "FBAV", "Instagram", "; wv)"].some((k) => navigator.userAgent.includes(k));
+let viewHist = false;
+function shotFile(s) {
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  const name = `姿勢模仿秀-${s.name}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.jpg`;
+  try { return new File([s.blob], name, { type: "image/jpeg" }); } catch (e) { return null; }
+}
+const canShareFile = (f) => { try { return !!(f && navigator.canShare && navigator.share && navigator.canShare({ files: [f] })); } catch (e) { return false; } };
+function openView() {
+  const s = lastShot; if (!s) return;
+  $("vwImg").src = s.url || s.cv.toDataURL("image/jpeg", 0.9);
+  const r = s.res;
+  $("vwCap").textContent = (s.who ? s.who + "　" : "") + s.name + (r ? (r.ok ? `　${r.score} 分 ${starStr(r.stars)}` : "（這張沒有比對到）") : "");
+  // iPhone／iPad 的網頁不能直接寫進相簿，要經過「分享」選單；其他裝置直接下載
+  $("vwHint").textContent = isIOS ? "按下去會跳出選單，選「儲存影像」就會進相簿" : inApp ? "這裡不能直接存：長按照片存起來，或改用 Chrome 開這個網頁" : "會下載到手機的「下載」資料夾，相簿裡找得到";
+  $("ovView").classList.add("on");
+  if (!viewHist) { try { history.pushState({ ppView: 1 }, ""); viewHist = true; } catch (e) {} }   // 手機按「返回」是關大圖，不是離開整頁
+}
+function closeView() {
+  const o = $("ovView"); if (!o || !o.classList.contains("on")) return;
+  o.classList.remove("on");
+  if (viewHist) { viewHist = false; try { history.back(); } catch (e) {} }
+}
+addEventListener("popstate", () => { if (viewHist) { viewHist = false; $("ovView").classList.remove("on"); } });
+function toast(txt) {
+  const t = $("toast"); t.textContent = txt; t.classList.add("on");
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 3200);
+}
+async function savePhoto() {
+  const s = lastShot; if (!s) return;
+  if (s.failed) return toast("長按照片，把它存起來");
+  if (!s.blob) return toast("照片還在準備，等一下再按一次");
+  const file = shotFile(s);
+  if (isIOS) {
+    if (canShareFile(file)) {
+      try { await navigator.share({ files: [file] }); }
+      catch (e) { if (!e || e.name !== "AbortError") toast("存不進去的話，長按照片選「儲存到照片」"); }
+      return;
+    }
+    return toast("長按照片，選「儲存到照片」");
+  }
+  if (inApp) return toast("這裡存不了：長按照片存，或用 Chrome 開這個網頁");
+  try {
+    const a = document.createElement("a"); a.href = s.url; a.download = file ? file.name : "pose.jpg";
+    document.body.append(a); a.click(); a.remove();
+    toast("已經開始下載，到相簿的「下載」看看");
+  } catch (e) { toast("存不進去的話，長按照片選「下載圖片」"); }
 }
 
 // ---------- 比對、打分、顯示 ----------
@@ -400,6 +521,7 @@ async function analyze(cvSrc) {
   show("sScore");
   const my = ++runId, target = pose; lastResult = null; miniPose = target;   // 之後一律用 target，不讀會變的全域 pose
   $("scPose").textContent = game.mode === "party" ? `${who(game.turn)}　${target.name}` : target.name;
+  const shot = keepShot(cvSrc, target);
   showWait("比對中…"); drawPhoto(cvSrc, null); drawMini(target);
   const slow = setTimeout(() => { if (my === runId) $("scWaitTxt").textContent = "第一次要下載比對工具，請稍等…"; }, 8000);
   let lmk;
@@ -407,6 +529,7 @@ async function analyze(cvSrc) {
     lmk = await Promise.race([getLandmarker(), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 60000))]);
   } catch (e) {
     clearTimeout(slow); lmPromise = null; lmFails++;   // 卡住的那次不要了，下次重新載
+    shot.res = { ok: false };
     if (my === runId) { lastResult = { ok: false, reason: "offline" }; showFail("比對工具載不進來，請確認有連上網路，再拍一次"); }
     return;
   }
@@ -417,13 +540,14 @@ async function analyze(cvSrc) {
   try { const out = lmk.detect(cvSrc); lm = pickPerson(out.landmarks || []); }
   catch (e) {   // 偵測器本身壞了（多半是手機的繪圖加速掛掉）：丟掉它，下次改用比較慢但穩的方式重建
     console.warn("偵測失敗", e); lmPromise = null; forceCpu = true; try { lmk.close(); } catch (e2) {}
+    shot.res = { ok: false };
     if (my === runId) { lastResult = { ok: false, reason: "detector" }; showFail("比對工具出了點問題，請再拍一次"); }
     return;
   }
   if (my !== runId) return;
   const m = lm ? C.measure(lm, cvSrc.width, cvSrc.height) : null, res = C.scorePose(m, target);
-  res.m = m; res.poseId = target.id;
-  if (!res.ok) { lastResult = res; showFail(res.reason === "partial" ? "沒拍到全身喔！退後一點再拍一次" : "找不到人耶，全身都要拍進去喔", true); return; }
+  res.m = m; res.poseId = target.id; shot.res = res;
+  if (!res.ok) { lastResult = res; showFail(res.reason === "partial" ? (target.side ? "看不清楚耶！從側面、整個人都拍進去再試一次" : "沒拍到全身喔！退後一點再拍一次") : "找不到人耶，全身都要拍進去喔", true); return; }
   record(res, target);
   lastResult = res;
   drawPhoto(cvSrc, res);
@@ -487,7 +611,7 @@ function showEnd() {
   if (game.mode === "stage") {
     const stars = game.scores.reduce((n, s) => n + C.starsOf(s), 0), sum = game.scores.reduce((a, b) => a + b, 0), max = game.list.length * 3;
     $("endHead").textContent = "闖關完成！"; $("endBig").textContent = `⭐ ${stars}／${max}`;
-    $("endTitle").textContent = (stars >= 13 ? "模仿大師" : stars >= 9 ? "模仿高手" : stars >= 5 ? "模仿新星" : "加油小將") + `　總分 ${sum}`;
+    $("endTitle").textContent = (stars >= 11 ? "模仿大師" : stars >= 7 ? "模仿高手" : stars >= 4 ? "模仿新星" : "加油小將") + `　總分 ${sum}`;
     game.list.forEach((id, i) => list.append(erow(C.poseById(id).name, "", `${starStr(C.starsOf(game.scores[i])) || "—"} ${game.scores[i]}分`)));
     const old = parseInt(store.get("pp_stage") || "0", 10) || 0; if (stars > old) store.set("pp_stage", String(stars));
     game.result = { stars, sum };
@@ -517,10 +641,16 @@ $("bPoseBack").onclick = () => { if (game.mode === "free") show("sHome"); else $
 $("bQuitNo").onclick = () => $("ovQuit").classList.remove("on");
 $("bQuitYes").onclick = () => { $("ovQuit").classList.remove("on"); game = { mode: "free" }; show("sHome"); };
 $("bPick").onclick = () => show("sPick");
-$("bNextPose").onclick = () => { beep(520, 0.06); nextPose(); renderPoseInfo(); };
+document.querySelectorAll("#tabs .tab").forEach((b) => (b.onclick = () => { pickCat = b.dataset.cat; beep(560, 0.05); renderGrid(); $("sPick").scrollTop = 0; }));
+document.querySelectorAll(".thumb").forEach((b) => (b.onclick = () => { if (counting) return; beep(660, 0.06); openView(); }));   // 倒數中不開，免得時間到把正在看的那張換掉
+$("bView").onclick = $("cvPhoto").onclick = () => { if (lastShot && !$("bView").classList.contains("hid")) { beep(660, 0.06); openView(); } };
+$("bSave").onclick = savePhoto;
+$("bVwClose").onclick = closeView;
+$("ovView").onclick = (e) => { if (e.target === $("ovView")) closeView(); };
+$("bNextPose").onclick = () => { beep(520, 0.06); if (game.mode === "stage") return swapStagePose(); nextPose(); renderPoseInfo(); };
 $("bCam").onclick = () => { beep(660, 0.08); show("sCam"); };
 $("bCamBack").onclick = () => show("sPose");
-$("bFlip").onclick = () => { facing = facing === "user" ? "environment" : "user"; if (!timerTouched) timerSec = facing === "user" ? 5 : 3; startCam(); };
+$("bFlip").onclick = () => { facing = facing === "user" ? "environment" : "user"; startCam(); };
 $("bTimer").onclick = () => { timerTouched = true; setTimer(timerSec === 0 ? 3 : timerSec === 3 ? 5 : timerSec === 5 ? 10 : 0); };
 $("bShot").onclick = shoot;
 $("bAlbum").onclick = $("bAlbum2").onclick = () => $("fAlbum").click();
@@ -542,5 +672,6 @@ requestAnimationFrame(tick);
 // 測試用
 window.__pp = {
   get state() { return state; }, get pose() { return pose.id; }, get result() { return lastResult; }, get best() { return best; }, get game() { return game; },
-  setPose(id) { setPose(id); show("sPose"); }, show, core: C, draw: drawFigure, reset() { lastResult = null; }, style: STYLE,
+  setPose(id) { setPose(id); show("sPose"); }, show, core: C, draw: drawFigure, reset() { lastResult = null; }, style: STYLE, landmarker: getLandmarker, pick: pickPerson,
+  get last() { const s = lastShot; return s ? { name: s.name, who: s.who, ready: !!s.blob, url: s.url, ok: s.res ? !!s.res.ok : null, score: s.res && s.res.ok ? s.res.score : null } : null; },
 };
